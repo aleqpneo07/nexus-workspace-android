@@ -19,7 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.GenericShape
+import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -35,42 +35,31 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlin.math.cos
-import kotlin.math.sin
 
 /**
- * Chamfered armor-plate shape (top-right and bottom-left diagonal cuts) for the Stark x Doom HUD.
+ * Chamfered armor-plate shape (top-right and bottom-left diagonal cuts) using native CutCornerShape.
  */
 @Composable
-fun rememberArmorShape(chamfer: Dp = 12.dp): Shape {
-    val px = with(LocalDensity.current) { chamfer.toPx() }
-    return remember(px) {
-        GenericShape { size, _ ->
-            val c = px.coerceAtMost(size.minDimension * 0.25f).coerceAtLeast(0f)
-            moveTo(0f, 0f)
-            lineTo((size.width - c).coerceAtLeast(0f), 0f)
-            lineTo(size.width, c.coerceAtMost(size.height))
-            lineTo(size.width, size.height)
-            lineTo(c.coerceAtMost(size.width), size.height)
-            lineTo(0f, (size.height - c).coerceAtLeast(0f))
-            close()
-        }
+fun rememberArmorShape(chamfer: Dp = 12.dp): Shape =
+    remember(chamfer) {
+        CutCornerShape(
+            topStart = 4.dp,
+            topEnd = chamfer,
+            bottomEnd = 4.dp,
+            bottomStart = chamfer
+        )
     }
-}
 
 /**
- * Subtle hexagonal carbon-armor lattice + radial Stark/Doom HUD glow backdrop.
+ * Lightweight Stark x Doom HUD grid + soft radial glows backdrop.
  */
 @Composable
 fun NexusHudBackdrop(modifier: Modifier = Modifier) {
@@ -100,31 +89,18 @@ fun NexusHudBackdrop(modifier: Modifier = Modifier) {
             center = Offset(size.width * 0.88f, size.height * 0.88f)
         )
 
-        // Hexagonal carbon lattice
-        val r = 18.dp.toPx()
-        val dx = r * 1.5f
-        val dy = r * 1.7320508f
-        val stroke = Stroke(width = 0.6.dp.toPx())
-        val hexColor = Color.White.copy(alpha = 0.025f)
-        val cols = (size.width / dx).toInt() + 2
-        val rows = (size.height / dy).toInt() + 2
-
-        val path = Path()
-        for (col in 0..cols) {
-            val cx = col * dx
-            val yOffset = if (col % 2 == 1) dy / 2f else 0f
-            for (row in 0..rows) {
-                val cy = row * dy + yOffset
-                path.reset()
-                for (i in 0..5) {
-                    val angle = Math.toRadians((60 * i).toDouble())
-                    val vx = cx + r * cos(angle).toFloat()
-                    val vy = cy + r * sin(angle).toFloat()
-                    if (i == 0) path.moveTo(vx, vy) else path.lineTo(vx, vy)
-                }
-                path.close()
-                drawPath(path = path, color = hexColor, style = stroke)
-            }
+        // Lightweight tactical HUD coordinate grid
+        val step = 34.dp.toPx()
+        val lineColor = Color.White.copy(alpha = 0.022f)
+        var x = step
+        while (x < size.width) {
+            drawLine(color = lineColor, start = Offset(x, 0f), end = Offset(x, size.height), strokeWidth = 0.7f)
+            x += step
+        }
+        var y = step
+        while (y < size.height) {
+            drawLine(color = lineColor, start = Offset(0f, y), end = Offset(size.width, y), strokeWidth = 0.7f)
+            y += step
         }
     }
 }
