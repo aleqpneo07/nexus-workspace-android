@@ -1,10 +1,13 @@
 package dev.quintero.nexus.feature.hub
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -13,6 +16,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -22,6 +26,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -55,24 +61,28 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.quintero.nexus.R
+import dev.quintero.nexus.core.design.ArcReactorCyan
 import dev.quintero.nexus.core.design.ConflictWarningRed
+import dev.quintero.nexus.core.design.DoomEmerald
+import dev.quintero.nexus.core.design.DoomEmeraldContainer
 import dev.quintero.nexus.core.design.ElectricIndigo
 import dev.quintero.nexus.core.design.ElectricIndigoBright
 import dev.quintero.nexus.core.design.ElectricIndigoContainer
@@ -93,6 +103,9 @@ import dev.quintero.nexus.core.design.NightGlassHighlight
 import dev.quintero.nexus.core.design.NightSubtleElevated
 import dev.quintero.nexus.core.design.NocturnalAmber
 import dev.quintero.nexus.core.design.NocturnalAmberContainer
+import dev.quintero.nexus.core.design.StarkCrimson
+import dev.quintero.nexus.core.design.StarkGold
+import dev.quintero.nexus.core.design.StarkGoldContainer
 import dev.quintero.nexus.core.design.SyncSuccessGreen
 import dev.quintero.nexus.core.design.TextMoonlight
 import dev.quintero.nexus.core.design.TextMutedSlate
@@ -117,6 +130,7 @@ import dev.quintero.nexus.feature.schedule.UniversityScheduleScreen
 import dev.quintero.nexus.feature.vault.VaultUiState
 import dev.quintero.nexus.feature.workout.WorkoutUiState
 import dev.quintero.nexus.sync.MisCosasSyncUiState
+import kotlinx.coroutines.launch
 import kotlin.math.abs
 
 enum class MisCosasModule {
@@ -490,41 +504,42 @@ fun MisCosasHubScreen(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     Text(
-                                        text = "NEXUS WORKSPACE",
+                                        text = "STARK × DOOM // HUD",
                                         style = MaterialTheme.typography.labelSmall.copy(
+                                            fontFamily = JetBrainsMonoFontFamily,
                                             letterSpacing = 1.4.sp,
-                                            fontWeight = FontWeight.SemiBold
+                                            fontWeight = FontWeight.Bold
                                         ),
-                                        color = MoonlightCyan
+                                        color = StarkGold
                                     )
                                     Surface(
                                         shape = RoundedCornerShape(50),
-                                        color = VaultVioletContainer,
-                                        border = BorderStroke(1.dp, VaultVioletSoft.copy(alpha = 0.4f))
+                                        color = DoomEmeraldContainer,
+                                        border = BorderStroke(1.dp, DoomEmerald.copy(alpha = 0.45f))
                                     ) {
                                         Text(
-                                            text = "v3.0",
+                                            text = "v3.2",
                                             style = MaterialTheme.typography.labelSmall.copy(
                                                 fontFamily = JetBrainsMonoFontFamily,
                                                 fontSize = 9.5.sp,
                                                 fontWeight = FontWeight.Bold
                                             ),
-                                            color = VaultVioletSoft,
+                                            color = DoomEmerald,
                                             modifier = Modifier.padding(horizontal = 7.dp, vertical = 1.5.dp)
                                         )
                                     }
                                 }
                                 Spacer(modifier = Modifier.height(2.dp))
                                 Text(
-                                    text = "Mis cosas",
+                                    text = "Nexus Prime",
                                     style = MaterialTheme.typography.headlineMedium.copy(
-                                        fontWeight = FontWeight.Bold,
+                                        fontWeight = FontWeight.ExtraBold,
                                         letterSpacing = (-0.5).sp
                                     ),
                                     color = TextMoonlight
                                 )
                                 Text(
-                                    text = "9 módulos integrados · Offline-first · E2EE",
+                                    text = "Centro de mando · 9 sistemas E2EE",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = TextMutedSlate
                                 )
@@ -534,73 +549,228 @@ fun MisCosasHubScreen(
                                     Text(
                                         text = syncNotice,
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = if (syncState.lastError != null) EnfoqueCoralSoft else SyncSuccessGreen,
+                                        color = if (syncState.lastError != null) EnfoqueCoralSoft else DoomEmerald,
                                         maxLines = 2,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }
-                            MinimalBentoGlyph(modifier = Modifier.size(46.dp))
+                            NexusEmblemBadge(modifier = Modifier.size(54.dp))
                         }
                     }
                 }
 
-                // Today's Interactive Bento Summary Strip
-                item(key = "hub_bento_summary") {
-                    val classStat = when (uniLive.kind) {
-                        LiveStatusKind.ACTIVE_NOW -> "En clase"
-                        LiveStatusKind.NEXT_TODAY -> uniLive.mainText.substringAfterLast("·").trim().ifBlank { "Hoy" }
-                        else -> "Libre"
+                // Swipeable Stark x Doom Tactical Telemetry Carousel (all 9 modules, 1 focused card at a time)
+                item(key = "hub_tactical_pager") {
+                    val classHero = when (uniLive.kind) {
+                        LiveStatusKind.ACTIVE_NOW -> "EN CLASE"
+                        LiveStatusKind.NEXT_TODAY -> uniLive.mainText.substringAfterLast("·").trim().ifBlank { "HOY" }
+                        else -> "LIBRE"
                     }
-                    val examStat = when {
-                        nextExam == null -> "Libre"
-                        nextExam.daysRemaining < 0 -> "Pasado"
+                    val examHero = when {
+                        nextExam == null -> "LIBRE"
+                        nextExam.daysRemaining < 0 -> "${abs(nextExam.daysRemaining)}d"
                         nextExam.daysRemaining == 0 -> "HOY"
-                        else -> "${nextExam.daysRemaining}d"
+                        else -> "${nextExam.daysRemaining}"
                     }
-                    val examSub = nextExam?.entity?.subjectAbbr?.ifBlank { null }
-                        ?: nextExam?.category?.labelEs
-                        ?: "Sin fechas"
-                    val examStatColor = when (nextExam?.urgency) {
-                        ExamUrgencyTier.URGENT, ExamUrgencyTier.OVERDUE -> ConflictWarningRed
-                        ExamUrgencyTier.SOON -> NocturnalAmber
-                        ExamUrgencyTier.CALM -> ExamLimeSoft
+                    val examUnit = when {
+                        nextExam == null -> ""
+                        nextExam.daysRemaining < 0 -> "PASADO"
+                        nextExam.daysRemaining == 0 -> "DÍA CLAVE"
+                        nextExam.daysRemaining == 1 -> "DÍA REST."
+                        else -> "DÍAS REST."
+                    }
+                    val examColor = when (nextExam?.urgency) {
+                        ExamUrgencyTier.URGENT, ExamUrgencyTier.OVERDUE -> StarkCrimson
+                        ExamUrgencyTier.SOON -> StarkGold
+                        ExamUrgencyTier.CALM -> DoomEmerald
                         else -> TextMutedSlate
                     }
 
-                    val financeStatColor = when {
-                        financeUiState.remainingBudgetEuros < 0 -> ConflictWarningRed
-                        financeUiState.budgetUsedPercent >= 80 -> NocturnalAmber
-                        else -> FinanceEmeraldSoft
+                    val kcalFraction = (consumedKcal.toFloat() / goalKcal.toFloat()).coerceIn(0f, 1f)
+                    val financeFraction = if (financeUiState.profile.monthlyBudgetEuros > 0.0) {
+                        (financeUiState.totalCommittedMonthEuros / financeUiState.profile.monthlyBudgetEuros).toFloat().coerceIn(0f, 1f)
+                    } else 0f
+                    val financeColor = when {
+                        financeUiState.remainingBudgetEuros < 0 -> StarkCrimson
+                        financeUiState.budgetUsedPercent >= 80 -> StarkGold
+                        else -> DoomEmerald
                     }
 
-                    val tiles = listOf(
-                        Triple("CLASE", classStat, NocturnalAmber) to Pair(uniLive.subText, MisCosasModule.MI_HORARIO),
-                        Triple("FECHAS", examStat, examStatColor) to Pair(examSub, MisCosasModule.FECHAS),
-                        Triple("TAREAS HOY", "${nightUiState.todayPendingCount} pend.", ElectricIndigoBright) to Pair("${enfoqueUiState.priorityTodayTasks.size} foco", MisCosasModule.NIGHT_PLANNER),
-                        Triple("ENERGÍA", "$consumedKcal", MoonlightCyan) to Pair("/ $goalKcal kcal", MisCosasModule.NUTRICION),
-                        Triple("DISPONIBLE", "${financeUiState.remainingBudgetEuros.toInt()} $financeCurrency", financeStatColor) to Pair("${financeUiState.budgetUsedPercent}% del mes", MisCosasModule.FINANZAS),
-                        Triple("BÓVEDA E2EE", "${vaultUiState.totalCount} items", VaultVioletSoft) to Pair("${vaultUiState.commandsCount} cmd/SSH", MisCosasModule.BOVEDA)
+                    val slides = listOf(
+                        HubPagerSlide(
+                            sectorLabel = "SECTOR // FECHAS",
+                            moduleTitle = "Fechas y exámenes",
+                            heroValue = examHero,
+                            heroUnit = examUnit,
+                            detailLine = nextExam?.entity?.title ?: "Sin convocatorias pendientes",
+                            secondaryLine = nextExam?.let {
+                                "${DateTimeHelper.formatShortDayMonthEs(it.entity.dateIso)} · ${it.entity.timeHHmm} · ${it.prepPercent}% preparado"
+                            } ?: "Añade exámenes o entregas para iniciar cuenta atrás",
+                            progressFraction = nextExam?.let { it.prepPercent / 100f },
+                            accentColor = examColor,
+                            icon = Icons.Outlined.Event,
+                            module = MisCosasModule.FECHAS
+                        ),
+                        HubPagerSlide(
+                            sectorLabel = "SECTOR // HORARIO",
+                            moduleTitle = "Mi horario",
+                            heroValue = classHero,
+                            heroUnit = if (uniLive.kind == LiveStatusKind.ACTIVE_NOW) "ACTIVA" else "",
+                            detailLine = uniLive.mainText,
+                            secondaryLine = uniLive.subText,
+                            progressFraction = null,
+                            accentColor = StarkGold,
+                            icon = Icons.Outlined.School,
+                            module = MisCosasModule.MI_HORARIO
+                        ),
+                        HubPagerSlide(
+                            sectorLabel = "MISIÓN // PLANNER",
+                            moduleTitle = "Night Planner",
+                            heroValue = "${nightUiState.todayPendingCount}",
+                            heroUnit = "HOY",
+                            detailLine = "${nightUiState.totalPendingCount} tareas pendientes en total",
+                            secondaryLine = if (nightUiState.oAuthSettings.isConnected) "Google Calendar sincronizado" else "Agenda horaria y alertas activas",
+                            progressFraction = null,
+                            accentColor = ElectricIndigoBright,
+                            icon = Icons.Outlined.TaskAlt,
+                            module = MisCosasModule.NIGHT_PLANNER
+                        ),
+                        HubPagerSlide(
+                            sectorLabel = "PROYECTOS // ENFOQUE",
+                            moduleTitle = "Enfoque Kanban",
+                            heroValue = "${enfoqueUiState.activeTasksCount}",
+                            heroUnit = "ACTIVOS",
+                            detailLine = "${enfoqueUiState.priorityTodayTasks.size} prioridades asignadas para hoy",
+                            secondaryLine = "Tablero táctil · Desliza y organiza fases",
+                            progressFraction = null,
+                            accentColor = StarkCrimson,
+                            icon = Icons.Outlined.DonutLarge,
+                            module = MisCosasModule.ENFOQUE
+                        ),
+                        HubPagerSlide(
+                            sectorLabel = "PROTOCOLO // ENTRENO",
+                            moduleTitle = "Entreno",
+                            heroValue = if (workoutUiState.todayCompletedDays.isNotEmpty()) "OK" else workoutUiState.currentPlan.label.take(6).uppercase(),
+                            heroUnit = if (workoutUiState.todayCompletedDays.isNotEmpty()) "COMPLETADO" else "RUTINA",
+                            detailLine = workoutUiState.currentPlan.label,
+                            secondaryLine = "Progreso en vivo · = Ant · Auto descanso 2m",
+                            progressFraction = null,
+                            accentColor = WorkoutTealSoft,
+                            icon = Icons.Outlined.FitnessCenter,
+                            module = MisCosasModule.ENTRENO
+                        ),
+                        HubPagerSlide(
+                            sectorLabel = "REACTOR // NUTRICIÓN",
+                            moduleTitle = "Nutrición",
+                            heroValue = "$consumedKcal",
+                            heroUnit = "/ $goalKcal KCAL",
+                            detailLine = "${nutritionUiState.todayConsumedProteinG}g proteína · ${nutritionUiState.todayMetric.waterMl} ml agua",
+                            secondaryLine = if (remainingKcal >= 0) "$remainingKcal kcal restantes hoy" else "+${abs(remainingKcal)} kcal sobre objetivo",
+                            progressFraction = kcalFraction,
+                            accentColor = ArcReactorCyan,
+                            icon = Icons.Outlined.Restaurant,
+                            module = MisCosasModule.NUTRICION
+                        ),
+                        HubPagerSlide(
+                            sectorLabel = "BIO // PROGRESO",
+                            moduleTitle = "Progreso físico",
+                            heroValue = latestProgress?.weightKg?.let { BodyProgressDomainHelper.formatEs2(it) } ?: "—",
+                            heroUnit = "KG",
+                            detailLine = latestProgress?.muscleKg?.let { "Músculo ${BodyProgressDomainHelper.formatEs1(it)} kg · Grasa ${latestProgress.bodyFatPct?.let { f -> BodyProgressDomainHelper.formatEs1(f) } ?: "—"}%" } ?: "Sin mediciones recientes",
+                            secondaryLine = bodyProgressUiState.nextWeighIn?.let { "Próximo control: ${it.nextDisplayDate}" } ?: "Bioimpedancia quincenal",
+                            progressFraction = null,
+                            accentColor = SyncSuccessGreen,
+                            icon = Icons.Outlined.MonitorWeight,
+                            module = MisCosasModule.PROGRESO_FISICO
+                        ),
+                        HubPagerSlide(
+                            sectorLabel = "TESORERÍA // FINANZAS",
+                            moduleTitle = "Gastos y suscripciones",
+                            heroValue = "${financeUiState.remainingBudgetEuros.toInt()} $financeCurrency",
+                            heroUnit = "LIBRES",
+                            detailLine = "$financeCommittedText comprometido (${financeUiState.budgetUsedPercent}% del mes)",
+                            secondaryLine = "${financeUiState.activeSubscriptionsCount} suscripciones activas · ${financeUiState.monthExpenses.size} gastos",
+                            progressFraction = financeFraction,
+                            accentColor = financeColor,
+                            icon = Icons.Outlined.AccountBalanceWallet,
+                            module = MisCosasModule.FINANZAS
+                        ),
+                        HubPagerSlide(
+                            sectorLabel = "CÁMARA // BÓVEDA E2EE",
+                            moduleTitle = "Bóveda rápida",
+                            heroValue = "${vaultUiState.totalCount}",
+                            heroUnit = "ITEMS",
+                            detailLine = "${vaultUiState.commandsCount} comandos/SSH · ${vaultUiState.secretsCount} secretos protegidos",
+                            secondaryLine = "${vaultUiState.pinnedCount} fijados en acceso rápido · Copia en 1 toque",
+                            progressFraction = null,
+                            accentColor = VaultVioletSoft,
+                            icon = Icons.Outlined.Shield,
+                            module = MisCosasModule.BOVEDA
+                        )
                     )
 
-                    val columnsCount = if (use4ColSummary) 3 else 2
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        tiles.chunked(columnsCount).forEach { rowTiles ->
+                    val pagerState = rememberPagerState(pageCount = { slides.size })
+                    val coroutineScope = rememberCoroutineScope()
+
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        HorizontalPager(
+                            state = pagerState,
+                            pageSpacing = 12.dp,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("hub_tactical_pager")
+                        ) { page ->
+                            val slide = slides[page]
+                            HubTacticalPagerCard(
+                                slide = slide,
+                                pageIndex = page + 1,
+                                totalPages = slides.size,
+                                onClick = { onOpenModule(slide.module) }
+                            )
+                        }
+
+                        // Pager indicator dots + swipe hint
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                rowTiles.forEach { (top, bottom) ->
-                                    HubBentoTile(
-                                        label = top.first,
-                                        value = top.second,
-                                        accentColor = top.third,
-                                        sub = bottom.first,
-                                        onClick = { onOpenModule(bottom.second) },
-                                        modifier = Modifier.weight(1f)
+                                slides.forEachIndexed { idx, slide ->
+                                    val isCurrent = pagerState.currentPage == idx
+                                    val dotWidth by animateDpAsState(
+                                        targetValue = if (isCurrent) 20.dp else 6.dp,
+                                        label = "pager_dot_w"
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .height(6.dp)
+                                            .width(dotWidth)
+                                            .clip(RoundedCornerShape(50))
+                                            .background(
+                                                if (isCurrent) slide.accentColor else NightGlassHighlight
+                                            )
+                                            .clickable {
+                                                coroutineScope.launch {
+                                                    pagerState.animateScrollToPage(idx)
+                                                }
+                                            }
                                     )
                                 }
                             }
+
+                            Text(
+                                text = "← Desliza entre módulos →",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    fontSize = 10.sp
+                                ),
+                                color = TextMutedSlate.copy(alpha = 0.85f)
+                            )
                         }
                     }
                 }
@@ -692,56 +862,255 @@ fun MisCosasHubScreen(
     }
 }
 
+private data class HubPagerSlide(
+    val sectorLabel: String,
+    val moduleTitle: String,
+    val heroValue: String,
+    val heroUnit: String,
+    val detailLine: String,
+    val secondaryLine: String,
+    val progressFraction: Float?,
+    val accentColor: Color,
+    val icon: ImageVector,
+    val module: MisCosasModule
+)
+
 @Composable
-private fun HubBentoTile(
-    label: String,
-    value: String,
-    accentColor: Color,
-    sub: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
+private fun HubTacticalPagerCard(
+    slide: HubPagerSlide,
+    pageIndex: Int,
+    totalPages: Int,
+    onClick: () -> Unit
 ) {
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(16.dp),
-        color = NightSubtleElevated,
+        shape = RoundedCornerShape(22.dp),
+        color = NightCardSurface,
         border = BorderStroke(
-            1.dp,
-            Brush.linearGradient(listOf(accentColor.copy(alpha = 0.25f), MinimalHairline))
+            width = 1.dp,
+            brush = Brush.linearGradient(
+                listOf(
+                    slide.accentColor.copy(alpha = 0.55f),
+                    NightGlassHighlight,
+                    DoomEmerald.copy(alpha = 0.25f)
+                )
+            )
         ),
-        modifier = modifier
+        modifier = Modifier.fillMaxWidth()
     ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
-        ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 9.5.sp,
-                    letterSpacing = 0.8.sp,
-                    fontWeight = FontWeight.SemiBold
-                ),
-                color = TextMutedSlate,
-                maxLines = 1
-            )
-            Text(
-                text = value,
-                style = MaterialTheme.typography.titleMedium.copy(
-                    fontFamily = JetBrainsMonoFontFamily,
-                    fontWeight = FontWeight.Bold
-                ),
-                color = accentColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = sub,
-                style = MaterialTheme.typography.labelSmall,
-                color = TextStarlight.copy(alpha = 0.82f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+        Box(modifier = Modifier.fillMaxWidth()) {
+            // Subtle Stark x Doom HUD corner reticles
+            Canvas(modifier = Modifier.matchParentSize()) {
+                val strokePx = 1.6.dp.toPx()
+                val arm = 12.dp.toPx()
+                val inset = 10.dp.toPx()
+                val cornerColor = slide.accentColor.copy(alpha = 0.45f)
+
+                // Top-right corner bracket
+                drawLine(
+                    color = cornerColor,
+                    start = Offset(size.width - inset - arm, inset),
+                    end = Offset(size.width - inset, inset),
+                    strokeWidth = strokePx
+                )
+                drawLine(
+                    color = cornerColor,
+                    start = Offset(size.width - inset, inset),
+                    end = Offset(size.width - inset, inset + arm),
+                    strokeWidth = strokePx
+                )
+                // Bottom-left corner bracket
+                drawLine(
+                    color = cornerColor,
+                    start = Offset(inset, size.height - inset - arm),
+                    end = Offset(inset, size.height - inset),
+                    strokeWidth = strokePx
+                )
+                drawLine(
+                    color = cornerColor,
+                    start = Offset(inset, size.height - inset),
+                    end = Offset(inset + arm, size.height - inset),
+                    strokeWidth = strokePx
+                )
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(
+                        Brush.radialGradient(
+                            colors = listOf(
+                                slide.accentColor.copy(alpha = 0.12f),
+                                Color.Transparent
+                            ),
+                            center = Offset(80f, 40f),
+                            radius = 520f
+                        )
+                    )
+                    .padding(horizontal = 16.dp, vertical = 15.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                // Header: Sector + Index
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(30.dp)
+                                .clip(RoundedCornerShape(9.dp))
+                                .background(slide.accentColor.copy(alpha = 0.16f))
+                                .border(1.dp, slide.accentColor.copy(alpha = 0.35f), RoundedCornerShape(9.dp)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = slide.icon,
+                                contentDescription = slide.moduleTitle,
+                                tint = slide.accentColor,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                        Text(
+                            text = slide.sectorLabel,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = JetBrainsMonoFontFamily,
+                                letterSpacing = 1.0.sp,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            color = slide.accentColor
+                        )
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = NightBgDeep.copy(alpha = 0.75f),
+                        border = BorderStroke(1.dp, MinimalHairline)
+                    ) {
+                        Text(
+                            text = "%02d / %02d".format(pageIndex, totalPages),
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            color = TextMutedSlate,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
+                }
+
+                // Hero Telemetry Row
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Column(horizontalAlignment = Alignment.Start) {
+                        Text(
+                            text = slide.heroValue,
+                            style = MaterialTheme.typography.headlineMedium.copy(
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontWeight = FontWeight.ExtraBold,
+                                letterSpacing = (-0.5).sp
+                            ),
+                            color = slide.accentColor,
+                            maxLines = 1
+                        )
+                        if (slide.heroUnit.isNotBlank()) {
+                            Text(
+                                text = slide.heroUnit,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    fontSize = 9.5.sp,
+                                    letterSpacing = 0.8.sp,
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                color = TextMutedSlate
+                            )
+                        }
+                    }
+
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Text(
+                            text = slide.detailLine,
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            color = TextMoonlight,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = slide.secondaryLine,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextStarlight.copy(alpha = 0.82f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                if (slide.progressFraction != null) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(6.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(NightBgDeep)
+                            .border(1.dp, MinimalHairline, RoundedCornerShape(50))
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(slide.progressFraction.coerceIn(0.03f, 1f))
+                                .fillMaxHeight()
+                                .clip(RoundedCornerShape(50))
+                                .background(slide.accentColor)
+                        )
+                    }
+                }
+
+                // Footer action strip
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = slide.moduleTitle,
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = TextMutedSlate
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = slide.accentColor.copy(alpha = 0.14f),
+                        border = BorderStroke(1.dp, slide.accentColor.copy(alpha = 0.35f))
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = "Abrir",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = slide.accentColor
+                            )
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                contentDescription = null,
+                                tint = slide.accentColor,
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -1032,52 +1401,26 @@ private fun MinimalHubModuleCard(
 }
 
 @Composable
-private fun MinimalBentoGlyph(modifier: Modifier = Modifier) {
+private fun NexusEmblemBadge(modifier: Modifier = Modifier) {
     Surface(
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(16.dp),
         color = NightCardSurface,
-        border = BorderStroke(1.dp, NightGlassHighlight),
+        border = BorderStroke(
+            width = 1.5.dp,
+            brush = Brush.linearGradient(
+                listOf(StarkGold.copy(alpha = 0.85f), DoomEmerald.copy(alpha = 0.85f))
+            )
+        ),
         modifier = modifier
     ) {
-        Canvas(
+        Image(
+            painter = painterResource(id = R.drawable.ic_nexus_emblem),
+            contentDescription = "Icono Nexus Prime",
+            contentScale = ContentScale.Crop,
             modifier = Modifier
                 .fillMaxSize()
-                .padding(11.dp)
-        ) {
-            val gap = size.minDimension * 0.16f
-            val cell = (size.minDimension - gap) / 2f
-            val radius = CornerRadius(cell * 0.28f, cell * 0.28f)
-            val stroke = Stroke(width = 1.4.dp.toPx())
-
-            drawRoundRect(
-                color = NocturnalAmber,
-                topLeft = Offset(0f, 0f),
-                size = Size(cell, cell),
-                cornerRadius = radius,
-                style = stroke
-            )
-            drawRoundRect(
-                color = WorkoutTealSoft,
-                topLeft = Offset(cell + gap, 0f),
-                size = Size(cell, cell),
-                cornerRadius = radius,
-                style = stroke
-            )
-            drawRoundRect(
-                color = ElectricIndigo,
-                topLeft = Offset(0f, cell + gap),
-                size = Size(cell, cell),
-                cornerRadius = radius,
-                style = stroke
-            )
-            drawRoundRect(
-                color = ExamLimeSoft,
-                topLeft = Offset(cell + gap, cell + gap),
-                size = Size(cell, cell),
-                cornerRadius = radius,
-                style = stroke
-            )
-        }
+                .clip(RoundedCornerShape(15.dp))
+        )
     }
 }
 

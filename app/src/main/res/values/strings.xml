@@ -1,6 +1,6 @@
 <resources>
     <string name="app_name">Nexus</string>
-    <string name="tagline_hub">Espacio personal offline-first.</string>
+    <string name="tagline_hub">Nexus Prime · Centro de mando personal offline-first.</string>
     <string name="tagline_nocturnal">Planifica bloques, gestiona conflictos y sincroniza con Google Calendar.</string>
     <string name="tab_tasks">Tareas</string>
     <string name="tab_timeline">Agenda</string>

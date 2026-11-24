@@ -56,3 +56,11 @@ val FinanceEmeraldContainer = Color(0xFF12261C)
 val MinimalHairline = Color(0xFF232836)
 val NightGlassHighlight = Color(0xFF262D3F)
 val NightSubtleElevated = Color(0xFF171B26)
+
+// Stark x Doom Tactical HUD Accents
+val StarkGold = Color(0xFFF0B949)
+val StarkGoldContainer = Color(0xFF2B210B)
+val StarkCrimson = Color(0xFFE0484D)
+val DoomEmerald = Color(0xFF2AD67A)
+val DoomEmeraldContainer = Color(0xFF0E2619)
+val ArcReactorCyan = Color(0xFF38BDF8)
