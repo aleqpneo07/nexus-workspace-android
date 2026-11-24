@@ -7,6 +7,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -24,13 +25,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.CloudDone
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.DonutLarge
-import androidx.compose.material.icons.outlined.MonitorWeight
+import androidx.compose.material.icons.outlined.Event
 import androidx.compose.material.icons.outlined.FitnessCenter
+import androidx.compose.material.icons.outlined.MonitorWeight
 import androidx.compose.material.icons.outlined.Restaurant
 import androidx.compose.material.icons.outlined.School
 import androidx.compose.material.icons.outlined.Sync
@@ -40,7 +41,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -60,6 +60,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -69,24 +70,23 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import dev.quintero.nexus.feature.focus.EnfoqueUiState
-import dev.quintero.nexus.feature.schedule.LiveStatusKind
-import dev.quintero.nexus.feature.schedule.UniSubject
-import dev.quintero.nexus.feature.schedule.UniversityScheduleRepository
-import dev.quintero.nexus.sync.MisCosasSyncUiState
-import dev.quintero.nexus.feature.planner.NightPlannerUiState
-import dev.quintero.nexus.feature.schedule.UniversityScheduleScreen
 import dev.quintero.nexus.core.design.ConflictWarningRed
 import dev.quintero.nexus.core.design.ElectricIndigo
 import dev.quintero.nexus.core.design.ElectricIndigoBright
 import dev.quintero.nexus.core.design.ElectricIndigoContainer
 import dev.quintero.nexus.core.design.EnfoqueCoralContainer
 import dev.quintero.nexus.core.design.EnfoqueCoralSoft
+import dev.quintero.nexus.core.design.ExamLimeContainer
+import dev.quintero.nexus.core.design.ExamLimeSoft
+import dev.quintero.nexus.core.design.JetBrainsMonoFontFamily
 import dev.quintero.nexus.core.design.MinimalHairline
 import dev.quintero.nexus.core.design.MoonlightCyan
+import dev.quintero.nexus.core.design.NexusModuleTopBar
+import dev.quintero.nexus.core.design.NexusSectionHeader
 import dev.quintero.nexus.core.design.NightBgDeep
-import dev.quintero.nexus.core.design.NightBgSurface
 import dev.quintero.nexus.core.design.NightCardSurface
+import dev.quintero.nexus.core.design.NightGlassHighlight
+import dev.quintero.nexus.core.design.NightSubtleElevated
 import dev.quintero.nexus.core.design.NocturnalAmber
 import dev.quintero.nexus.core.design.NocturnalAmberContainer
 import dev.quintero.nexus.core.design.SyncSuccessGreen
@@ -95,10 +95,20 @@ import dev.quintero.nexus.core.design.TextMutedSlate
 import dev.quintero.nexus.core.design.TextStarlight
 import dev.quintero.nexus.core.design.WorkoutTealSoft
 import dev.quintero.nexus.core.util.DateTimeHelper
+import dev.quintero.nexus.feature.exams.ExamUrgencyTier
+import dev.quintero.nexus.feature.exams.ExamsUiState
+import dev.quintero.nexus.feature.focus.EnfoqueUiState
+import dev.quintero.nexus.feature.nutrition.NutritionUiState
+import dev.quintero.nexus.feature.planner.NightPlannerUiState
+import dev.quintero.nexus.feature.progress.BodyProgressDomainHelper
+import dev.quintero.nexus.feature.progress.BodyProgressUiState
+import dev.quintero.nexus.feature.schedule.LiveStatusKind
+import dev.quintero.nexus.feature.schedule.UniSubject
+import dev.quintero.nexus.feature.schedule.UniversityScheduleRepository
+import dev.quintero.nexus.feature.schedule.UniversityScheduleScreen
 import dev.quintero.nexus.feature.workout.WorkoutUiState
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
+import dev.quintero.nexus.sync.MisCosasSyncUiState
+import kotlin.math.abs
 
 enum class MisCosasModule {
     HUB,
@@ -107,8 +117,20 @@ enum class MisCosasModule {
     NIGHT_PLANNER,
     ENFOQUE,
     PROGRESO_FISICO,
-    NUTRICION
+    NUTRICION,
+    FECHAS
 }
+
+private data class HubModuleCardSpec(
+    val module: MisCosasModule,
+    val title: String,
+    val subtitle: String,
+    val metaBadge: String?,
+    val icon: ImageVector,
+    val accentColor: Color,
+    val bubbleColor: Color,
+    val testTag: String
+)
 
 @Composable
 private fun MinimalHubCloudPill(
@@ -211,8 +233,9 @@ fun MisCosasHubScreen(
     onConnectCloud: (String, String, (Result<String>) -> Unit) -> Unit = { _, _, cb -> cb(Result.success("")) },
     onSyncNow: ((Result<String>) -> Unit) -> Unit = { cb -> cb(Result.success("")) },
     onDisconnectCloud: () -> Unit = {},
-    bodyProgressUiState: dev.quintero.nexus.feature.progress.BodyProgressUiState = dev.quintero.nexus.feature.progress.BodyProgressUiState(),
-    nutritionUiState: dev.quintero.nexus.feature.nutrition.NutritionUiState = dev.quintero.nexus.feature.nutrition.NutritionUiState()
+    bodyProgressUiState: BodyProgressUiState = BodyProgressUiState(),
+    nutritionUiState: NutritionUiState = NutritionUiState(),
+    examsUiState: ExamsUiState = ExamsUiState()
 ) {
     val todayHuman = DateTimeHelper.formatFullDayShortEs(DateTimeHelper.todayIso())
     val uniLive = remember { UniversityScheduleRepository.resolveLiveStatus() }
@@ -245,193 +268,317 @@ fun MisCosasHubScreen(
 
     val enfoqueSubtitle = "${enfoqueUiState.activeTasksCount} proyectos activos · ${enfoqueUiState.priorityTodayTasks.size} para hoy"
 
+    val latestProgress = bodyProgressUiState.latestValidEntry
+    val progressSubtitle = if (latestProgress?.weightKg != null) {
+        val weightText = BodyProgressDomainHelper.formatEs2(latestProgress.weightKg)
+        val musclePart = latestProgress.muscleKg?.let { m ->
+            " · Músculo ${BodyProgressDomainHelper.formatEs1(m)} kg"
+        }.orEmpty()
+        "$weightText kg$musclePart"
+    } else {
+        "Seguimiento corporal y bioimpedancia"
+    }
+
+    val consumedKcal = nutritionUiState.todayConsumedKcal
+    val goalKcal = nutritionUiState.profile.dailyCalorieGoal.coerceAtLeast(1000)
+    val remainingKcal = goalKcal - consumedKcal
+    val nutritionSubtitle = if (consumedKcal > 0) {
+        "$consumedKcal / $goalKcal kcal · ${nutritionUiState.todayConsumedProteinG}g prot · ${nutritionUiState.todayMetric.waterMl} ml"
+    } else {
+        "Escáner QR/EAN · Visión IA · Meta $goalKcal kcal"
+    }
+    val nutritionBadge = if (remainingKcal >= 0) "$remainingKcal LIBRES" else "+${abs(remainingKcal)} KCAL"
+
+    val nextExam = examsUiState.nextUpcomingExam
+    val examsSubtitle = if (nextExam != null) {
+        "Próximo: ${nextExam.entity.title} (${DateTimeHelper.formatShortDayMonthEs(nextExam.entity.dateIso)})"
+    } else {
+        "Exámenes, entregas y cuenta atrás"
+    }
+    val examsBadge = nextExam?.let {
+        when {
+            it.daysRemaining < 0 -> "PASADO"
+            it.daysRemaining == 0 -> "HOY"
+            it.daysRemaining == 1 -> "1 DÍA"
+            else -> "${it.daysRemaining} DÍAS"
+        }
+    }
+
+    val studyGroupCards = listOf(
+        HubModuleCardSpec(
+            module = MisCosasModule.MI_HORARIO,
+            title = "Mi horario",
+            subtitle = horarioSubtitle,
+            metaBadge = if (uniLive.kind == LiveStatusKind.ACTIVE_NOW) "AHORA" else null,
+            icon = Icons.Outlined.School,
+            accentColor = NocturnalAmber,
+            bubbleColor = NocturnalAmberContainer,
+            testTag = "hub_card_horario"
+        ),
+        HubModuleCardSpec(
+            module = MisCosasModule.FECHAS,
+            title = "Fechas",
+            subtitle = examsSubtitle,
+            metaBadge = examsBadge,
+            icon = Icons.Outlined.Event,
+            accentColor = ExamLimeSoft,
+            bubbleColor = ExamLimeContainer,
+            testTag = "hub_card_fechas"
+        ),
+        HubModuleCardSpec(
+            module = MisCosasModule.NIGHT_PLANNER,
+            title = "Night Planner",
+            subtitle = nightSubtitle,
+            metaBadge = if (nightUiState.totalPendingCount > 0) "${nightUiState.totalPendingCount}" else null,
+            icon = Icons.Outlined.TaskAlt,
+            accentColor = ElectricIndigoBright,
+            bubbleColor = ElectricIndigoContainer,
+            testTag = "hub_card_night_planner"
+        ),
+        HubModuleCardSpec(
+            module = MisCosasModule.ENFOQUE,
+            title = "Enfoque",
+            subtitle = enfoqueSubtitle,
+            metaBadge = if (enfoqueUiState.priorityTodayTasks.isNotEmpty()) "${enfoqueUiState.priorityTodayTasks.size} HOY" else null,
+            icon = Icons.Outlined.DonutLarge,
+            accentColor = EnfoqueCoralSoft,
+            bubbleColor = EnfoqueCoralContainer,
+            testTag = "hub_card_enfoque"
+        )
+    )
+
+    val healthGroupCards = listOf(
+        HubModuleCardSpec(
+            module = MisCosasModule.ENTRENO,
+            title = "Entreno",
+            subtitle = workoutSubtitle,
+            metaBadge = if (workoutUiState.todayCompletedDays.isNotEmpty()) "HECHO" else null,
+            icon = Icons.Outlined.FitnessCenter,
+            accentColor = WorkoutTealSoft,
+            bubbleColor = WorkoutTealSoft.copy(alpha = 0.13f),
+            testTag = "hub_card_entreno"
+        ),
+        HubModuleCardSpec(
+            module = MisCosasModule.NUTRICION,
+            title = "Nutrición",
+            subtitle = nutritionSubtitle,
+            metaBadge = nutritionBadge,
+            icon = Icons.Outlined.Restaurant,
+            accentColor = MoonlightCyan,
+            bubbleColor = MoonlightCyan.copy(alpha = 0.14f),
+            testTag = "hub_card_nutricion"
+        ),
+        HubModuleCardSpec(
+            module = MisCosasModule.PROGRESO_FISICO,
+            title = "Progreso físico",
+            subtitle = progressSubtitle,
+            metaBadge = bodyProgressUiState.nextWeighIn?.let { "Próx. ${it.nextDisplayDate}" },
+            icon = Icons.Outlined.MonitorWeight,
+            accentColor = SyncSuccessGreen,
+            bubbleColor = SyncSuccessGreen.copy(alpha = 0.14f),
+            testTag = "hub_card_progreso"
+        )
+    )
+
     Surface(
         color = NightBgDeep,
         modifier = Modifier.fillMaxSize()
     ) {
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding(),
-            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 22.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            item {
-                Spacer(modifier = Modifier.height(6.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = todayHuman.replaceFirstChar { it.uppercaseChar() },
-                        style = MaterialTheme.typography.labelMedium,
-                        color = TextMutedSlate,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val isWide = maxWidth >= 640.dp
+            val use4ColSummary = maxWidth >= 680.dp
+
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding()
+                    .navigationBarsPadding(),
+                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 18.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                // Header with Workspace Branding & Cloud Pill
+                item(key = "hub_header") {
+                    Column {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = todayHuman.replaceFirstChar { it.uppercaseChar() },
+                                style = MaterialTheme.typography.labelMedium,
+                                color = TextMutedSlate,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            MinimalHubCloudPill(
+                                syncState = syncState,
+                                onOpenDialog = { showCloudDialog = true },
+                                onQuickSync = {
+                                    cloudFeedback = null
+                                    onSyncNow { res ->
+                                        cloudFeedback = res.fold(
+                                            onSuccess = { it },
+                                            onFailure = { it.message ?: "Error al sincronizar" }
+                                        )
+                                    }
+                                }
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(12.dp))
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "NEXUS WORKSPACE",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        letterSpacing = 1.4.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    ),
+                                    color = MoonlightCyan
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = "Mis cosas",
+                                    style = MaterialTheme.typography.headlineMedium.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        letterSpacing = (-0.5).sp
+                                    ),
+                                    color = TextMoonlight
+                                )
+                                Text(
+                                    text = "7 módulos integrados · Offline-first · E2EE",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = TextMutedSlate
+                                )
+                                val syncNotice = syncState.lastError ?: cloudFeedback
+                                if (!syncNotice.isNullOrBlank()) {
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Text(
+                                        text = syncNotice,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (syncState.lastError != null) EnfoqueCoralSoft else SyncSuccessGreen,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                            MinimalBentoGlyph(modifier = Modifier.size(46.dp))
+                        }
+                    }
+                }
+
+                // Today's Interactive Bento Summary Strip
+                item(key = "hub_bento_summary") {
+                    val classStat = when (uniLive.kind) {
+                        LiveStatusKind.ACTIVE_NOW -> "En clase"
+                        LiveStatusKind.NEXT_TODAY -> uniLive.mainText.substringAfterLast("·").trim().ifBlank { "Hoy" }
+                        else -> "Libre"
+                    }
+                    val examStat = when {
+                        nextExam == null -> "Libre"
+                        nextExam.daysRemaining < 0 -> "Pasado"
+                        nextExam.daysRemaining == 0 -> "HOY"
+                        else -> "${nextExam.daysRemaining}d"
+                    }
+                    val examSub = nextExam?.entity?.subjectAbbr?.ifBlank { null }
+                        ?: nextExam?.category?.labelEs
+                        ?: "Sin fechas"
+                    val examStatColor = when (nextExam?.urgency) {
+                        ExamUrgencyTier.URGENT, ExamUrgencyTier.OVERDUE -> ConflictWarningRed
+                        ExamUrgencyTier.SOON -> NocturnalAmber
+                        ExamUrgencyTier.CALM -> ExamLimeSoft
+                        else -> TextMutedSlate
+                    }
+
+                    val tiles = listOf(
+                        Triple("CLASE", classStat, NocturnalAmber) to Pair(uniLive.subText, MisCosasModule.MI_HORARIO),
+                        Triple("FECHAS", examStat, examStatColor) to Pair(examSub, MisCosasModule.FECHAS),
+                        Triple("TAREAS HOY", "${nightUiState.todayPendingCount} pend.", ElectricIndigoBright) to Pair("${enfoqueUiState.priorityTodayTasks.size} foco", MisCosasModule.NIGHT_PLANNER),
+                        Triple("ENERGÍA", "$consumedKcal", MoonlightCyan) to Pair("/ $goalKcal kcal", MisCosasModule.NUTRICION)
                     )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    MinimalHubCloudPill(
-                        syncState = syncState,
-                        onOpenDialog = { showCloudDialog = true },
-                        onQuickSync = {
-                            cloudFeedback = null
-                            onSyncNow { res ->
-                                cloudFeedback = res.fold(
-                                    onSuccess = { it },
-                                    onFailure = { it.message ?: "Error al sincronizar" }
+
+                    if (use4ColSummary) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            tiles.forEach { (top, bottom) ->
+                                HubBentoTile(
+                                    label = top.first,
+                                    value = top.second,
+                                    accentColor = top.third,
+                                    sub = bottom.first,
+                                    onClick = { onOpenModule(bottom.second) },
+                                    modifier = Modifier.weight(1f)
                                 )
                             }
                         }
-                    )
-                }
-                Spacer(modifier = Modifier.height(10.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Nexus",
-                            style = MaterialTheme.typography.headlineMedium.copy(
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = (-0.5).sp
-                            ),
-                            color = TextMoonlight
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = "Espacio modular offline-first",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = TextMutedSlate
-                        )
-                        val syncNotice = syncState.lastError ?: cloudFeedback
-                        if (!syncNotice.isNullOrBlank()) {
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = syncNotice,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (syncState.lastError != null) EnfoqueCoralSoft else SyncSuccessGreen,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                    } else {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            tiles.chunked(2).forEach { rowTiles ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    rowTiles.forEach { (top, bottom) ->
+                                        HubBentoTile(
+                                            label = top.first,
+                                            value = top.second,
+                                            accentColor = top.third,
+                                            sub = bottom.first,
+                                            onClick = { onOpenModule(bottom.second) },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
-                    MinimalBentoGlyph(modifier = Modifier.size(44.dp))
                 }
-                Spacer(modifier = Modifier.height(10.dp))
-            }
 
-            item {
-                MinimalHubModuleCard(
-                    title = "Mi horario",
-                    subtitle = horarioSubtitle,
-                    metaBadge = if (uniLive.kind == LiveStatusKind.ACTIVE_NOW) "AHORA" else null,
-                    icon = Icons.Outlined.School,
-                    accentColor = NocturnalAmber,
-                    bubbleColor = NocturnalAmberContainer,
-                    testTag = "hub_card_horario",
-                    onClick = { onOpenModule(MisCosasModule.MI_HORARIO) }
-                )
-            }
-
-            item {
-                MinimalHubModuleCard(
-                    title = "Entreno",
-                    subtitle = workoutSubtitle,
-                    metaBadge = if (workoutUiState.todayCompletedDays.isNotEmpty()) "HECHO" else null,
-                    icon = Icons.Outlined.FitnessCenter,
-                    accentColor = WorkoutTealSoft,
-                    bubbleColor = WorkoutTealSoft.copy(alpha = 0.13f),
-                    testTag = "hub_card_entreno",
-                    onClick = { onOpenModule(MisCosasModule.ENTRENO) }
-                )
-            }
-
-            item {
-                MinimalHubModuleCard(
-                    title = "Night Planner",
-                    subtitle = nightSubtitle,
-                    metaBadge = if (nightUiState.totalPendingCount > 0) "${nightUiState.totalPendingCount}" else null,
-                    icon = Icons.Outlined.TaskAlt,
-                    accentColor = ElectricIndigoBright,
-                    bubbleColor = ElectricIndigoContainer,
-                    testTag = "hub_card_night_planner",
-                    onClick = { onOpenModule(MisCosasModule.NIGHT_PLANNER) }
-                )
-            }
-
-            item {
-                MinimalHubModuleCard(
-                    title = "Enfoque",
-                    subtitle = enfoqueSubtitle,
-                    metaBadge = if (enfoqueUiState.priorityTodayTasks.isNotEmpty()) "${enfoqueUiState.priorityTodayTasks.size} HOY" else null,
-                    icon = Icons.Outlined.DonutLarge,
-                    accentColor = EnfoqueCoralSoft,
-                    bubbleColor = EnfoqueCoralContainer,
-                    testTag = "hub_card_enfoque",
-                    onClick = { onOpenModule(MisCosasModule.ENFOQUE) }
-                )
-            }
-
-            item {
-                val latest = bodyProgressUiState.latestValidEntry
-                val progressSubtitle = if (latest?.weightKg != null) {
-                    val weightText = dev.quintero.nexus.feature.progress.BodyProgressDomainHelper.formatEs2(latest.weightKg)
-                    val musclePart = latest.muscleKg?.let { m ->
-                        " · Músculo ${dev.quintero.nexus.feature.progress.BodyProgressDomainHelper.formatEs1(m)} kg"
-                    }.orEmpty()
-                    "$weightText kg$musclePart"
-                } else {
-                    "Seguimiento corporal y bioimpedancia"
+                // Section 1: Organización y estudio
+                item(key = "sec_study") {
+                    NexusSectionHeader(
+                        title = "Organización y estudio",
+                        trailingText = "${studyGroupCards.size} módulos"
+                    )
                 }
-                val progressBadge = bodyProgressUiState.nextWeighIn?.let { next ->
-                    "Próx. ${next.nextDisplayDate}"
-                }
-                MinimalHubModuleCard(
-                    title = "Progreso físico",
-                    subtitle = progressSubtitle,
-                    metaBadge = progressBadge,
-                    icon = Icons.Outlined.MonitorWeight,
-                    accentColor = dev.quintero.nexus.core.design.SyncSuccessGreen,
-                    bubbleColor = dev.quintero.nexus.core.design.SyncSuccessGreen.copy(alpha = 0.14f),
-                    testTag = "hub_card_progreso",
-                    onClick = { onOpenModule(MisCosasModule.PROGRESO_FISICO) }
-                )
-            }
 
-            item {
-                val consumedKcal = nutritionUiState.todayConsumedKcal
-                val goalKcal = nutritionUiState.profile.dailyCalorieGoal.coerceAtLeast(1000)
-                val proteinG = nutritionUiState.todayConsumedProteinG
-                val remainingKcal = goalKcal - consumedKcal
-                val nutritionSubtitle = if (consumedKcal > 0) {
-                    "$consumedKcal / $goalKcal kcal · ${proteinG}g prot · ${nutritionUiState.todayMetric.waterMl} ml agua"
-                } else {
-                    "Escáner QR/EAN · Foto IA · Meta $goalKcal kcal"
+                item(key = "grid_study") {
+                    HubModuleGroupGrid(
+                        cards = studyGroupCards,
+                        twoColumns = isWide,
+                        onOpenModule = onOpenModule
+                    )
                 }
-                val nutritionBadge = if (remainingKcal >= 0) {
-                    "$remainingKcal LIBRES"
-                } else {
-                    "+${kotlin.math.abs(remainingKcal)} KCAL"
-                }
-                MinimalHubModuleCard(
-                    title = "Nutrición",
-                    subtitle = nutritionSubtitle,
-                    metaBadge = nutritionBadge,
-                    icon = Icons.Outlined.Restaurant,
-                    accentColor = MoonlightCyan,
-                    bubbleColor = MoonlightCyan.copy(alpha = 0.14f),
-                    testTag = "hub_card_nutricion",
-                    onClick = { onOpenModule(MisCosasModule.NUTRICION) }
-                )
-            }
 
-            item {
-                Spacer(modifier = Modifier.height(12.dp))
+                // Section 2: Salud y rendimiento
+                item(key = "sec_health") {
+                    NexusSectionHeader(
+                        title = "Salud y rendimiento",
+                        trailingText = "${healthGroupCards.size} módulos"
+                    )
+                }
+
+                item(key = "grid_health") {
+                    HubModuleGroupGrid(
+                        cards = healthGroupCards,
+                        twoColumns = isWide,
+                        onOpenModule = onOpenModule
+                    )
+                }
+
+                item(key = "hub_bottom_spacer") {
+                    Spacer(modifier = Modifier.height(10.dp))
+                }
             }
         }
     }
@@ -469,6 +616,109 @@ fun MisCosasHubScreen(
 }
 
 @Composable
+private fun HubBentoTile(
+    label: String,
+    value: String,
+    accentColor: Color,
+    sub: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(16.dp),
+        color = NightSubtleElevated,
+        border = BorderStroke(
+            1.dp,
+            Brush.linearGradient(listOf(accentColor.copy(alpha = 0.25f), MinimalHairline))
+        ),
+        modifier = modifier
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = 9.5.sp,
+                    letterSpacing = 0.8.sp,
+                    fontWeight = FontWeight.SemiBold
+                ),
+                color = TextMutedSlate,
+                maxLines = 1
+            )
+            Text(
+                text = value,
+                style = MaterialTheme.typography.titleMedium.copy(
+                    fontFamily = JetBrainsMonoFontFamily,
+                    fontWeight = FontWeight.Bold
+                ),
+                color = accentColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = sub,
+                style = MaterialTheme.typography.labelSmall,
+                color = TextStarlight.copy(alpha = 0.82f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun HubModuleGroupGrid(
+    cards: List<HubModuleCardSpec>,
+    twoColumns: Boolean,
+    onOpenModule: (MisCosasModule) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (twoColumns) {
+            cards.chunked(2).forEach { pair ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    pair.forEach { card ->
+                        MinimalHubModuleCard(
+                            title = card.title,
+                            subtitle = card.subtitle,
+                            metaBadge = card.metaBadge,
+                            icon = card.icon,
+                            accentColor = card.accentColor,
+                            bubbleColor = card.bubbleColor,
+                            testTag = card.testTag,
+                            onClick = { onOpenModule(card.module) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    if (pair.size == 1) {
+                        Spacer(modifier = Modifier.weight(1f))
+                    }
+                }
+            }
+        } else {
+            cards.forEach { card ->
+                MinimalHubModuleCard(
+                    title = card.title,
+                    subtitle = card.subtitle,
+                    metaBadge = card.metaBadge,
+                    icon = card.icon,
+                    accentColor = card.accentColor,
+                    bubbleColor = card.bubbleColor,
+                    testTag = card.testTag,
+                    onClick = { onOpenModule(card.module) },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun MisCosasCloudSyncDialog(
     syncState: MisCosasSyncUiState,
     onDismiss: () -> Unit,
@@ -495,7 +745,7 @@ private fun MisCosasCloudSyncDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = "Introduce el mismo Usuario y PIN en tu móvil y en tu tablet para sincronizar Entreno, Night Planner y Enfoque con cifrado de extremo a extremo (AES-256-GCM).",
+                    text = "Introduce el mismo Usuario y PIN en tu móvil y en tu tablet para sincronizar Entreno, Night Planner, Enfoque, Progreso físico, Nutrición y Fechas con cifrado de extremo a extremo (AES-256-GCM).",
                     style = MaterialTheme.typography.bodySmall,
                     color = TextMutedSlate
                 )
@@ -591,40 +841,55 @@ private fun MinimalHubModuleCard(
     accentColor: Color,
     bubbleColor: Color,
     testTag: String,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(22.dp),
+        shape = RoundedCornerShape(20.dp),
         color = NightCardSurface,
-        border = BorderStroke(1.dp, MinimalHairline),
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag(testTag)
+        border = BorderStroke(
+            width = 1.dp,
+            brush = Brush.linearGradient(
+                listOf(accentColor.copy(alpha = 0.28f), NightGlassHighlight, MinimalHairline)
+            )
+        ),
+        modifier = modifier.testTag(testTag)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 18.dp, vertical = 18.dp),
+                .padding(horizontal = 14.dp, vertical = 15.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            // Subtle luminous vertical accent bar
             Box(
                 modifier = Modifier
-                    .size(52.dp)
-                    .clip(RoundedCornerShape(16.dp))
+                    .width(3.dp)
+                    .height(34.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(accentColor.copy(alpha = 0.85f))
+            )
+
+            Spacer(modifier = Modifier.width(12.dp))
+
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(RoundedCornerShape(15.dp))
                     .background(bubbleColor)
-                    .border(1.dp, accentColor.copy(alpha = 0.28f), RoundedCornerShape(16.dp)),
+                    .border(1.dp, accentColor.copy(alpha = 0.30f), RoundedCornerShape(15.dp)),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = icon,
                     contentDescription = title,
                     tint = accentColor,
-                    modifier = Modifier.size(24.dp)
+                    modifier = Modifier.size(23.dp)
                 )
             }
 
-            Spacer(modifier = Modifier.width(16.dp))
+            Spacer(modifier = Modifier.width(14.dp))
 
             Column(modifier = Modifier.weight(1f)) {
                 Row(
@@ -636,7 +901,8 @@ private fun MinimalHubModuleCard(
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                         color = TextMoonlight,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
                     )
                     if (metaBadge != null) {
                         Surface(
@@ -646,16 +912,18 @@ private fun MinimalHubModuleCard(
                             Text(
                                 text = metaBadge,
                                 style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = JetBrainsMonoFontFamily,
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.SemiBold
                                 ),
                                 color = accentColor,
+                                maxLines = 1,
                                 modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                             )
                         }
                     }
                 }
-                Spacer(modifier = Modifier.height(4.dp))
+                Spacer(modifier = Modifier.height(3.dp))
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.bodySmall,
@@ -665,11 +933,11 @@ private fun MinimalHubModuleCard(
                 )
             }
 
-            Spacer(modifier = Modifier.width(10.dp))
+            Spacer(modifier = Modifier.width(8.dp))
 
             Box(
                 modifier = Modifier
-                    .size(32.dp)
+                    .size(30.dp)
                     .clip(CircleShape)
                     .background(NightBgDeep.copy(alpha = 0.65f))
                     .border(1.dp, MinimalHairline, CircleShape),
@@ -679,7 +947,7 @@ private fun MinimalHubModuleCard(
                     imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                     contentDescription = null,
                     tint = TextMutedSlate,
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier.size(17.dp)
                 )
             }
         }
@@ -691,7 +959,7 @@ private fun MinimalBentoGlyph(modifier: Modifier = Modifier) {
     Surface(
         shape = RoundedCornerShape(14.dp),
         color = NightCardSurface,
-        border = BorderStroke(1.dp, MinimalHairline),
+        border = BorderStroke(1.dp, NightGlassHighlight),
         modifier = modifier
     ) {
         Canvas(
@@ -726,7 +994,7 @@ private fun MinimalBentoGlyph(modifier: Modifier = Modifier) {
                 style = stroke
             )
             drawRoundRect(
-                color = EnfoqueCoralSoft,
+                color = ExamLimeSoft,
                 topLeft = Offset(cell + gap, cell + gap),
                 size = Size(cell, cell),
                 cornerRadius = radius,
@@ -745,81 +1013,22 @@ fun MiHorarioModuleWrapper(
         onBackToHub()
     }
 
+    val subjectsCount = UniversityScheduleRepository.subjects.size
+    val subtitle = "$subjectsCount asignaturas · ${UniversityScheduleRepository.courseSubtitle}"
+
     Scaffold(
         containerColor = NightBgDeep,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
-            Surface(
-                color = NightBgDeep,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .statusBarsPadding()
-            ) {
-                Column {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Surface(
-                            onClick = onBackToHub,
-                            shape = CircleShape,
-                            color = NightCardSurface,
-                            border = BorderStroke(1.dp, MinimalHairline),
-                            modifier = Modifier.size(38.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                    contentDescription = "Volver a Mis cosas",
-                                    tint = TextStarlight,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.width(12.dp))
-
-                        Box(
-                            modifier = Modifier
-                                .size(34.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(NocturnalAmberContainer)
-                                .border(1.dp, NocturnalAmber.copy(alpha = 0.28f), RoundedCornerShape(10.dp)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.School,
-                                contentDescription = null,
-                                tint = NocturnalAmber,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.width(10.dp))
-
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Mi horario",
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                color = TextMoonlight
-                            )
-                            Text(
-                                text = "Carrera · 6 asignaturas · Acceso rápido +Tarea",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = TextMutedSlate
-                            )
-                        }
-                    }
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(1.dp)
-                            .background(MinimalHairline)
-                    )
-                }
-            }
+            NexusModuleTopBar(
+                title = "Mi horario",
+                subtitle = subtitle,
+                icon = Icons.Outlined.School,
+                accentColor = NocturnalAmber,
+                iconContainerColor = NocturnalAmberContainer,
+                onBackToHub = onBackToHub,
+                backTestTag = "horario_back_to_hub"
+            )
         }
     ) { innerPadding ->
         Box(

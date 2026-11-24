@@ -1,5 +1,15 @@
 package dev.quintero.nexus.sync
 
+import dev.quintero.nexus.feature.exams.ExamDateBackupDto
+import dev.quintero.nexus.feature.exams.ExamDateEntity
+import dev.quintero.nexus.feature.exams.toEntity as examToEntity
+import dev.quintero.nexus.feature.nutrition.NutritionDailyMetricDto
+import dev.quintero.nexus.feature.nutrition.NutritionDailyMetricEntity
+import dev.quintero.nexus.feature.nutrition.NutritionMealLogDto
+import dev.quintero.nexus.feature.nutrition.NutritionMealLogEntity
+import dev.quintero.nexus.feature.nutrition.NutritionProfileDto
+import dev.quintero.nexus.feature.nutrition.NutritionProfileEntity
+import dev.quintero.nexus.feature.nutrition.toEntity as nutritionToEntity
 import dev.quintero.nexus.feature.planner.NightTaskEntity
 import dev.quintero.nexus.feature.progress.BodyProgressEntryDto
 import dev.quintero.nexus.feature.progress.BodyProgressEntryEntity
@@ -16,7 +26,9 @@ enum class SyncModule {
     ENFOQUE,
     ENTRENO,
     NIGHT_PLANNER,
-    PROGRESO_FISICO
+    PROGRESO_FISICO,
+    NUTRICION,
+    FECHAS
 }
 
 data class MisCosasSyncUiState(
@@ -26,6 +38,8 @@ data class MisCosasSyncUiState(
     val entrenoTopicId: String = "",
     val nightTopicId: String = "",
     val progressTopicId: String = "",
+    val nutritionTopicId: String = "",
+    val examsTopicId: String = "",
     val isSyncing: Boolean = false,
     val isLiveConnected: Boolean = false,
     val lastSyncAtMillis: Long? = null,
@@ -126,6 +140,52 @@ data class BodyProgressMergeResult(
     val shouldPushBack: Boolean
 )
 
+data class NutritionDeletedMealEntry(
+    @Json(name = "id") val id: String,
+    @Json(name = "deletedAt") val deletedAtMillis: Long = 0L
+)
+
+data class NutritionCloudEnvelope(
+    @Json(name = "version") val version: Int = 1,
+    @Json(name = "updatedAt") val updatedAt: Long = 0L,
+    @Json(name = "senderDeviceId") val senderDeviceId: String = "",
+    @Json(name = "syncId") val syncId: String = "",
+    @Json(name = "profile") val profile: NutritionProfileDto = NutritionProfileDto(),
+    @Json(name = "mealLogs") val mealLogs: List<NutritionMealLogDto> = emptyList(),
+    @Json(name = "dailyMetrics") val dailyMetrics: List<NutritionDailyMetricDto> = emptyList(),
+    @Json(name = "deletedMealIds") val deletedMealIds: List<NutritionDeletedMealEntry> = emptyList()
+)
+
+data class NutritionMergeResult(
+    val mergedProfile: NutritionProfileEntity,
+    val mergedMealLogs: List<NutritionMealLogEntity>,
+    val mergedDailyMetrics: List<NutritionDailyMetricEntity>,
+    val mergedTombstones: Map<String, Long>,
+    val changedLocal: Boolean,
+    val shouldPushBack: Boolean
+)
+
+data class ExamsDeletedEntry(
+    @Json(name = "id") val id: String,
+    @Json(name = "deletedAt") val deletedAtMillis: Long = 0L
+)
+
+data class ExamsCloudEnvelope(
+    @Json(name = "version") val version: Int = 1,
+    @Json(name = "updatedAt") val updatedAt: Long = 0L,
+    @Json(name = "senderDeviceId") val senderDeviceId: String = "",
+    @Json(name = "syncId") val syncId: String = "",
+    @Json(name = "entries") val entries: List<ExamDateBackupDto> = emptyList(),
+    @Json(name = "deletedIds") val deletedIds: List<ExamsDeletedEntry> = emptyList()
+)
+
+data class ExamsMergeResult(
+    val mergedEntries: List<ExamDateEntity>,
+    val mergedTombstones: Map<String, Long>,
+    val changedLocal: Boolean,
+    val shouldPushBack: Boolean
+)
+
 object MisCosasSyncEngine {
 
     fun deriveTopicId(
@@ -155,6 +215,14 @@ object MisCosasSyncEngine {
 
     fun deriveBodyProgressTopic(identifier: String, keyBase64: String): String {
         return deriveTopicId("nexus_progress_", "nexus_progress", identifier, keyBase64.trim())
+    }
+
+    fun deriveNutritionTopic(identifier: String, keyBase64: String): String {
+        return deriveTopicId("nexus_nutrition_", "nexus_nutrition", identifier, keyBase64.trim())
+    }
+
+    fun deriveExamsTopic(identifier: String, keyBase64: String): String {
+        return deriveTopicId("nexus_exams_", "nexus_exams", identifier, keyBase64.trim())
     }
 
     fun parseIsoToMillis(iso: String?): Long {
@@ -493,6 +561,179 @@ object MisCosasSyncEngine {
             mergedTombstones = mergedTombstones,
             changedLocal = changedLocal,
             shouldPushBack = shouldPushBack
+        )
+    }
+
+    private data class GenericLwwMergeResult<T>(
+        val merged: List<T>,
+        val mergedTombstones: Map<String, Long>,
+        val changedLocal: Boolean,
+        val shouldPushBack: Boolean
+    )
+
+    private fun <T> mergeLwwById(
+        localItems: List<T>,
+        remoteItems: List<T>,
+        localTombstones: Map<String, Long>,
+        remoteTombstones: Map<String, Long>,
+        idOf: (T) -> String,
+        updatedAtOf: (T) -> Long
+    ): GenericLwwMergeResult<T> {
+        val mergedTombstones = HashMap<String, Long>(localTombstones)
+        remoteTombstones.forEach { (id, ts) ->
+            val prev = mergedTombstones[id] ?: 0L
+            if (ts > prev) mergedTombstones[id] = ts
+        }
+
+        val localMap = localItems.associateBy(idOf)
+        val remoteMap = remoteItems.associateBy(idOf)
+        val allIds = (localMap.keys + remoteMap.keys).toSet()
+        val mergedList = mutableListOf<T>()
+        var changedLocal = false
+        var shouldPushBack = false
+
+        for (id in allIds) {
+            val l = localMap[id]
+            val r = remoteMap[id]
+            val deletedTs = mergedTombstones[id] ?: 0L
+
+            val winner: T? = when {
+                l != null && r != null -> {
+                    val lTs = updatedAtOf(l)
+                    val rTs = updatedAtOf(r)
+                    val maxTs = maxOf(lTs, rTs)
+                    if (deletedTs > maxTs) {
+                        changedLocal = true
+                        null
+                    } else if (rTs > lTs) {
+                        if (r != l) changedLocal = true
+                        r
+                    } else if (lTs > rTs) {
+                        shouldPushBack = true
+                        l
+                    } else {
+                        l
+                    }
+                }
+                l != null -> {
+                    if (deletedTs > 0L && deletedTs >= updatedAtOf(l)) {
+                        changedLocal = true
+                        null
+                    } else {
+                        shouldPushBack = true
+                        l
+                    }
+                }
+                r != null -> {
+                    if (deletedTs > 0L && deletedTs >= updatedAtOf(r)) {
+                        shouldPushBack = true
+                        null
+                    } else {
+                        changedLocal = true
+                        r
+                    }
+                }
+                else -> null
+            }
+
+            if (winner != null) {
+                mergedList += winner
+            }
+        }
+
+        return GenericLwwMergeResult(
+            merged = mergedList,
+            mergedTombstones = mergedTombstones,
+            changedLocal = changedLocal,
+            shouldPushBack = shouldPushBack
+        )
+    }
+
+    fun mergeNutrition(
+        localProfile: NutritionProfileEntity,
+        localMealLogs: List<NutritionMealLogEntity>,
+        localDailyMetrics: List<NutritionDailyMetricEntity>,
+        localTombstones: Map<String, Long>,
+        remoteProfile: NutritionProfileDto?,
+        remoteMealLogs: List<NutritionMealLogDto>,
+        remoteDailyMetrics: List<NutritionDailyMetricDto>,
+        remoteTombstones: Map<String, Long>
+    ): NutritionMergeResult {
+        var changedLocal = false
+        var shouldPushBack = false
+
+        val mergedProfile = if (remoteProfile != null && remoteProfile.dailyCalorieGoal >= 800) {
+            when {
+                remoteProfile.updatedAtMillis > localProfile.updatedAtMillis -> {
+                    val entity = remoteProfile.nutritionToEntity()
+                    if (entity != localProfile) changedLocal = true
+                    entity
+                }
+                localProfile.updatedAtMillis > remoteProfile.updatedAtMillis -> {
+                    shouldPushBack = true
+                    localProfile
+                }
+                else -> localProfile
+            }
+        } else {
+            shouldPushBack = true
+            localProfile
+        }
+
+        val mealsMerge = mergeLwwById(
+            localItems = localMealLogs,
+            remoteItems = remoteMealLogs.map { it.nutritionToEntity() },
+            localTombstones = localTombstones,
+            remoteTombstones = remoteTombstones,
+            idOf = { it.id },
+            updatedAtOf = { it.updatedAtMillis }
+        )
+
+        val metricsMerge = mergeLwwById(
+            localItems = localDailyMetrics,
+            remoteItems = remoteDailyMetrics.map { it.nutritionToEntity() },
+            localTombstones = emptyMap(),
+            remoteTombstones = emptyMap(),
+            idOf = { it.dateIso },
+            updatedAtOf = { it.updatedAtMillis }
+        )
+
+        return NutritionMergeResult(
+            mergedProfile = mergedProfile,
+            mergedMealLogs = mealsMerge.merged.sortedWith(
+                compareByDescending<NutritionMealLogEntity> { it.dateIso }.thenBy { it.updatedAtMillis }
+            ),
+            mergedDailyMetrics = metricsMerge.merged.sortedByDescending { it.dateIso },
+            mergedTombstones = mealsMerge.mergedTombstones,
+            changedLocal = changedLocal || mealsMerge.changedLocal || metricsMerge.changedLocal,
+            shouldPushBack = shouldPushBack || mealsMerge.shouldPushBack || metricsMerge.shouldPushBack
+        )
+    }
+
+    fun mergeExams(
+        localEntries: List<ExamDateEntity>,
+        localTombstones: Map<String, Long>,
+        remoteEntries: List<ExamDateBackupDto>,
+        remoteTombstones: Map<String, Long>
+    ): ExamsMergeResult {
+        val merge = mergeLwwById(
+            localItems = localEntries,
+            remoteItems = remoteEntries.map { it.examToEntity() },
+            localTombstones = localTombstones,
+            remoteTombstones = remoteTombstones,
+            idOf = { it.id },
+            updatedAtOf = { it.updatedAtMillis }
+        )
+        val sorted = merge.merged.sortedWith(
+            compareBy<ExamDateEntity> { it.isDone }
+                .thenBy { it.dateIso }
+                .thenBy { it.timeHHmm }
+        )
+        return ExamsMergeResult(
+            mergedEntries = sorted,
+            mergedTombstones = merge.mergedTombstones,
+            changedLocal = merge.changedLocal,
+            shouldPushBack = merge.shouldPushBack
         )
     }
 }

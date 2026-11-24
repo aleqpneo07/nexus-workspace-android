@@ -1,0 +1,60 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "id": "demo-exam-dist",
+      "title": "Parcial de Sistemas Distribuidos",
+      "subjectAbbr": "SD",
+      "category": "EXAMEN",
+      "examType": "Práctico Código",
+      "daysFromToday": 4,
+      "timeHHmm": "09:30",
+      "location": "Aula A1.2",
+      "notes": "Repasar consenso Raft, relojes vectoriales y comunicación gRPC.",
+      "steps": [
+        { "id": "sd-1", "phase": 1, "text": "Esquema teórico: relojes lógicos y vectoriales", "done": true },
+        { "id": "sd-2", "phase": 2, "text": "Batería de ejercicios de replicación y Raft", "done": false },
+        { "id": "sd-3", "phase": 3, "text": "Simulacro cronometrado con examen anterior (90 min)", "done": false }
+      ],
+      "isDone": false,
+      "grade": ""
+    },
+    {
+      "id": "demo-exam-comp",
+      "title": "Entrega Proyecto de Compiladores",
+      "subjectAbbr": "COMP",
+      "category": "ENTREGA",
+      "examType": "Proyecto / Defensa",
+      "daysFromToday": 11,
+      "timeHHmm": "23:59",
+      "location": "Campus Virtual",
+      "notes": "Incluir batería de tests de análisis semántico y generación de código.",
+      "steps": [
+        { "id": "co-1", "phase": 1, "text": "Verificar tabla de símbolos y control de tipos", "done": true },
+        { "id": "co-2", "phase": 2, "text": "Completar pruebas de casos límite", "done": true },
+        { "id": "co-3", "phase": 3, "text": "Ensayo de defensa técnica y README final", "done": false }
+      ],
+      "isDone": false,
+      "grade": ""
+    },
+    {
+      "id": "demo-exam-isw",
+      "title": "Examen Final Ingeniería del Software",
+      "subjectAbbr": "ISW",
+      "category": "EXAMEN",
+      "examType": "Mixto",
+      "daysFromToday": 23,
+      "timeHHmm": "11:00",
+      "location": "Lab 3",
+      "notes": "Patrones estructurales/comportamiento, UML y métricas de calidad.",
+      "steps": [
+        { "id": "is-1", "phase": 1, "text": "Diagramas de secuencia y clases avanzados", "done": true },
+        { "id": "is-2", "phase": 2, "text": "Patrones GoF y refactorización sin apuntes", "done": false },
+        { "id": "is-3", "phase": 2, "text": "Pruebas unitarias e integración continua", "done": false },
+        { "id": "is-4", "phase": 3, "text": "Simulacro completo de convocatoria previa", "done": false }
+      ],
+      "isDone": false,
+      "grade": ""
+    }
+  ]
+}

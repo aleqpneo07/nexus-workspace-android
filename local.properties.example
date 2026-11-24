@@ -4,3 +4,4 @@
 # sdk.dir=/ruta/a/tu/Android/Sdk
 # nexus.oauthClientId=TU_CLIENT_ID.apps.googleusercontent.com
 # nexus.oauthRedirectUri=dev.quintero.nexus.app:/oauth2redirect
+# nexus.geminiApiKey=TU_GEMINI_API_KEY

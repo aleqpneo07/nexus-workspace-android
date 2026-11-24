@@ -44,6 +44,7 @@ import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.outlined.Backup
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.MonitorWeight
 import androidx.compose.material.icons.outlined.PersonOutline
 import androidx.compose.material.icons.outlined.Save
 import androidx.compose.material.icons.outlined.ShowChart
@@ -102,6 +103,7 @@ import dev.quintero.nexus.core.design.EnfoqueCoralSoft
 import dev.quintero.nexus.core.design.JetBrainsMonoFontFamily
 import dev.quintero.nexus.core.design.MinimalHairline
 import dev.quintero.nexus.core.design.MoonlightCyan
+import dev.quintero.nexus.core.design.NexusModuleTopBar
 import dev.quintero.nexus.core.design.NightBgDeep
 import dev.quintero.nexus.core.design.NightBgSurface
 import dev.quintero.nexus.core.design.NightBorderSubtle
@@ -402,126 +404,75 @@ private fun BodyProgressTopHeader(
     onAddWeighIn: () -> Unit
 ) {
     val heightStr = String.format(Locale.US, "%.2f m", profile.heightCm / 100.0).replace('.', ',')
-    Surface(
-        color = NightBgSurface,
-        border = BorderStroke(1.dp, MinimalHairline),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .statusBarsPadding()
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+    NexusModuleTopBar(
+        title = "Progreso físico",
+        subtitle = "${profile.athleteName} · $heightStr · ${profile.scaleModel}",
+        icon = Icons.Outlined.MonitorWeight,
+        accentColor = SyncSuccessGreen,
+        iconContainerColor = SyncSuccessGreen.copy(alpha = 0.14f),
+        onBackToHub = onBackToHub,
+        backTestTag = "progress_back_to_hub",
+        actions = {
+            Surface(
+                onClick = onOpenProfile,
+                shape = CircleShape,
+                color = NightCardSurface,
+                border = BorderStroke(1.dp, MinimalHairline),
+                modifier = Modifier.size(36.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Outlined.PersonOutline,
+                        contentDescription = "Perfil y referencias",
+                        tint = TextStarlight,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
+
+            Surface(
+                onClick = onOpenBackup,
+                shape = CircleShape,
+                color = NightCardSurface,
+                border = BorderStroke(1.dp, MinimalHairline),
+                modifier = Modifier.size(36.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Outlined.Save,
+                        contentDescription = "Backup JSON",
+                        tint = TextStarlight,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
+
+            Surface(
+                onClick = onAddWeighIn,
+                shape = RoundedCornerShape(50),
+                color = SyncSuccessGreen,
+                modifier = Modifier.testTag("progress_add_button")
             ) {
                 Row(
+                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.weight(1f)
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Surface(
-                        onClick = onBackToHub,
-                        shape = CircleShape,
-                        color = NightCardSurface,
-                        border = BorderStroke(1.dp, MinimalHairline)
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Volver a Mis cosas",
-                            tint = TextStarlight,
-                            modifier = Modifier
-                                .padding(8.dp)
-                                .size(18.dp)
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Progreso físico",
-                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                            color = TextMoonlight,
-                            maxLines = 1
-                        )
-                        Text(
-                            text = "${profile.athleteName} · $heightStr · ${profile.scaleModel}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = TextMutedSlate,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.width(8.dp))
-
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Surface(
-                        onClick = onOpenProfile,
-                        shape = CircleShape,
-                        color = NightCardSurface,
-                        border = BorderStroke(1.dp, MinimalHairline)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.PersonOutline,
-                            contentDescription = "Perfil y referencias",
-                            tint = TextStarlight,
-                            modifier = Modifier
-                                .padding(8.dp)
-                                .size(16.dp)
-                        )
-                    }
-
-                    Surface(
-                        onClick = onOpenBackup,
-                        shape = CircleShape,
-                        color = NightCardSurface,
-                        border = BorderStroke(1.dp, MinimalHairline)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Save,
-                            contentDescription = "Backup JSON",
-                            tint = TextStarlight,
-                            modifier = Modifier
-                                .padding(8.dp)
-                                .size(16.dp)
-                        )
-                    }
-
-                    Surface(
-                        onClick = onAddWeighIn,
-                        shape = RoundedCornerShape(50),
-                        color = SyncSuccessGreen,
-                        modifier = Modifier.testTag("progress_add_button")
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Add,
-                                contentDescription = null,
-                                tint = Color(0xFF061510),
-                                modifier = Modifier.size(15.dp)
-                            )
-                            Text(
-                                text = "Pesaje",
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                color = Color(0xFF061510)
-                            )
-                        }
-                    }
+                    Icon(
+                        imageVector = Icons.Filled.Add,
+                        contentDescription = null,
+                        tint = Color(0xFF061510),
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Text(
+                        text = "Pesaje",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        color = Color(0xFF061510)
+                    )
                 }
             }
         }
-    }
+    )
 }
 
 @Composable

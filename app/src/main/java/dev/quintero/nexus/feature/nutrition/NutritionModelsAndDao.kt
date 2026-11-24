@@ -60,17 +60,17 @@ enum class NutritionGoalType(
 @Entity(tableName = "nutrition_profile")
 data class NutritionProfileEntity(
     @PrimaryKey val id: String = "primary",
-    val weightKg: Double = 78.0,
-    val targetWeightKg: Double = 84.0,
-    val heightCm: Int = 180,
-    val ageYears: Int = 24,
-    val activityLevel: String = NutritionActivityLevel.ACTIVE.name,
-    val goalType: String = NutritionGoalType.BULK_HIGH.name,
-    val dailyCalorieGoal: Int = 3150,
-    val proteinGoalG: Int = 165,
-    val carbsGoalG: Int = 425,
-    val fatGoalG: Int = 88,
-    val waterGoalMl: Int = 3000,
+    val weightKg: Double = 75.0,
+    val targetWeightKg: Double = 75.0,
+    val heightCm: Int = 175,
+    val ageYears: Int = 25,
+    val activityLevel: String = NutritionActivityLevel.MODERATE.name,
+    val goalType: String = NutritionGoalType.MAINTAIN.name,
+    val dailyCalorieGoal: Int = 2400,
+    val proteinGoalG: Int = 158,
+    val carbsGoalG: Int = 268,
+    val fatGoalG: Int = 67,
+    val waterGoalMl: Int = 2850,
     val updatedAtMillis: Long = System.currentTimeMillis()
 )
 
@@ -103,17 +103,17 @@ data class NutritionDailyMetricEntity(
 
 @JsonClass(generateAdapter = true)
 data class NutritionProfileDto(
-    @Json(name = "weightKg") val weightKg: Double = 78.0,
-    @Json(name = "targetWeightKg") val targetWeightKg: Double = 74.0,
-    @Json(name = "heightCm") val heightCm: Int = 180,
-    @Json(name = "ageYears") val ageYears: Int = 24,
+    @Json(name = "weightKg") val weightKg: Double = 75.0,
+    @Json(name = "targetWeightKg") val targetWeightKg: Double = 75.0,
+    @Json(name = "heightCm") val heightCm: Int = 175,
+    @Json(name = "ageYears") val ageYears: Int = 25,
     @Json(name = "activityLevel") val activityLevel: String = NutritionActivityLevel.MODERATE.name,
-    @Json(name = "goalType") val goalType: String = NutritionGoalType.DEFICIT.name,
-    @Json(name = "dailyCalorieGoal") val dailyCalorieGoal: Int = 2250,
-    @Json(name = "proteinGoalG") val proteinGoalG: Int = 160,
-    @Json(name = "carbsGoalG") val carbsGoalG: Int = 235,
-    @Json(name = "fatGoalG") val fatGoalG: Int = 65,
-    @Json(name = "waterGoalMl") val waterGoalMl: Int = 2750,
+    @Json(name = "goalType") val goalType: String = NutritionGoalType.MAINTAIN.name,
+    @Json(name = "dailyCalorieGoal") val dailyCalorieGoal: Int = 2400,
+    @Json(name = "proteinGoalG") val proteinGoalG: Int = 158,
+    @Json(name = "carbsGoalG") val carbsGoalG: Int = 268,
+    @Json(name = "fatGoalG") val fatGoalG: Int = 67,
+    @Json(name = "waterGoalMl") val waterGoalMl: Int = 2850,
     @Json(name = "updatedAtMillis") val updatedAtMillis: Long = 0L
 )
 

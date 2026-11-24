@@ -1,9 +1,11 @@
 package dev.quintero.nexus.feature.nutrition
 
 import android.Manifest
+import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
+import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
 import android.util.Log
@@ -11,6 +13,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ExperimentalGetImage
 import androidx.camera.core.ImageAnalysis
@@ -65,6 +68,8 @@ import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.FlashOff
+import androidx.compose.material.icons.filled.FlashOn
 import androidx.compose.material.icons.filled.LocalDrink
 import androidx.compose.material.icons.filled.MonitorWeight
 import androidx.compose.material.icons.filled.PhotoLibrary
@@ -138,6 +143,7 @@ import dev.quintero.nexus.core.design.ElectricIndigoBright
 import dev.quintero.nexus.core.design.EnfoqueCoralSoft
 import dev.quintero.nexus.core.design.MinimalHairline
 import dev.quintero.nexus.core.design.MoonlightCyan
+import dev.quintero.nexus.core.design.NexusModuleTopBar
 import dev.quintero.nexus.core.design.NightBgDeep
 import dev.quintero.nexus.core.design.NightCardElevated
 import dev.quintero.nexus.core.design.NightCardSurface
@@ -262,6 +268,7 @@ fun NutritionModuleScreen(
                         onSearchByName = viewModel::searchOpenFoodFactsByName,
                         onSelectProduct = viewModel::selectProductFromSearch,
                         onResetScanner = viewModel::resetScannerState,
+                        onShowError = { msg -> viewModel.showToast(msg, positive = false) },
                         onLogProduct = { mealType, product, grams, kcal, pro, carb, fat ->
                             viewModel.logFoodItem(
                                 mealType = mealType,
@@ -408,122 +415,61 @@ private fun NutritionTopBar(
     onOpenApiKeyDialog: () -> Unit,
     onOpenBackupDialog: () -> Unit
 ) {
-    Surface(
-        color = NightBgDeep,
-        modifier = Modifier
-            .fillMaxWidth()
-            .statusBarsPadding()
-    ) {
-        Column {
-            Row(
+    NexusModuleTopBar(
+        title = "Nutrición",
+        subtitle = "Escáner QR/EAN · Visión IA · Macros",
+        icon = Icons.Outlined.Restaurant,
+        accentColor = NocturnalAmber,
+        iconContainerColor = NocturnalAmberContainer,
+        onBackToHub = onBackToHub,
+        backTestTag = "nutrition_back_to_hub",
+        actions = {
+            Surface(
+                onClick = onOpenApiKeyDialog,
+                shape = CircleShape,
+                color = NightCardSurface,
+                border = BorderStroke(
+                    1.dp,
+                    if (hasGeminiKey) SyncSuccessGreen.copy(alpha = 0.45f) else MinimalHairline
+                ),
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically
+                    .size(36.dp)
+                    .testTag("nutrition_api_key_btn")
             ) {
-                Surface(
-                    onClick = onBackToHub,
-                    shape = CircleShape,
-                    color = NightCardSurface,
-                    border = BorderStroke(1.dp, MinimalHairline),
-                    modifier = Modifier
-                        .size(38.dp)
-                        .testTag("nutrition_back_to_hub")
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Volver a Nexus",
-                            tint = TextStarlight,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.width(12.dp))
-
-                Box(
-                    modifier = Modifier
-                        .size(34.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(NocturnalAmberContainer)
-                        .border(1.dp, NocturnalAmber.copy(alpha = 0.32f), RoundedCornerShape(10.dp)),
-                    contentAlignment = Alignment.Center
-                ) {
+                Box(contentAlignment = Alignment.Center) {
                     Icon(
-                        imageVector = Icons.Outlined.Restaurant,
-                        contentDescription = null,
-                        tint = NocturnalAmber,
-                        modifier = Modifier.size(18.dp)
+                        imageVector = Icons.Outlined.Key,
+                        contentDescription = "Configurar Gemini API Key",
+                        tint = if (hasGeminiKey) SyncSuccessGreen else NocturnalAmber,
+                        modifier = Modifier.size(17.dp)
                     )
-                }
-
-                Spacer(modifier = Modifier.width(10.dp))
-
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Nutrición",
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        color = TextMoonlight
-                    )
-                    Text(
-                        text = "Escáner QR/EAN · Visión IA · Macros",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TextMutedSlate,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-
-                Surface(
-                    onClick = onOpenApiKeyDialog,
-                    shape = CircleShape,
-                    color = NightCardSurface,
-                    border = BorderStroke(
-                        1.dp,
-                        if (hasGeminiKey) SyncSuccessGreen.copy(alpha = 0.45f) else MinimalHairline
-                    ),
-                    modifier = Modifier
-                        .size(36.dp)
-                        .testTag("nutrition_api_key_btn")
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Outlined.Key,
-                            contentDescription = "Configurar Gemini API Key",
-                            tint = if (hasGeminiKey) SyncSuccessGreen else NocturnalAmber,
-                            modifier = Modifier.size(17.dp)
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.width(8.dp))
-
-                Surface(
-                    onClick = onOpenBackupDialog,
-                    shape = CircleShape,
-                    color = NightCardSurface,
-                    border = BorderStroke(1.dp, MinimalHairline),
-                    modifier = Modifier
-                        .size(36.dp)
-                        .testTag("nutrition_backup_btn")
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Outlined.Backup,
-                            contentDescription = "Backup JSON",
-                            tint = TextStarlight,
-                            modifier = Modifier.size(17.dp)
-                        )
-                    }
                 }
             }
 
-            // Module Sub-navigation Tabs
+            Surface(
+                onClick = onOpenBackupDialog,
+                shape = CircleShape,
+                color = NightCardSurface,
+                border = BorderStroke(1.dp, MinimalHairline),
+                modifier = Modifier
+                    .size(36.dp)
+                    .testTag("nutrition_backup_btn")
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Outlined.Backup,
+                        contentDescription = "Backup JSON",
+                        tint = TextStarlight,
+                        modifier = Modifier.size(17.dp)
+                    )
+                }
+            }
+        },
+        bottomBar = {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                    .padding(horizontal = 16.dp, vertical = 7.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 NutritionTab.entries.forEach { tab ->
@@ -557,15 +503,8 @@ private fun NutritionTopBar(
                     }
                 }
             }
-
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(1.dp)
-                    .background(MinimalHairline)
-            )
         }
-    }
+    )
 }
 
 @Composable
@@ -1357,6 +1296,7 @@ private fun NutritionBarcodeScannerContent(
     onSearchByName: (String) -> Unit,
     onSelectProduct: (ScannedProductInfo) -> Unit,
     onResetScanner: () -> Unit,
+    onShowError: (String) -> Unit = {},
     onLogProduct: (
         mealType: MealType,
         product: ScannedProductInfo,
@@ -1376,15 +1316,64 @@ private fun NutritionBarcodeScannerContent(
         )
     }
     var isCameraActive by remember { mutableStateOf(hasCameraPermission) }
+    var torchEnabled by remember { mutableStateOf(false) }
     var manualBarcodeInput by remember { mutableStateOf("") }
     var textSearchQuery by remember { mutableStateOf("") }
     var selectedMealType by remember(defaultMealType) { mutableStateOf(defaultMealType) }
+
+    LaunchedEffect(scannerState) {
+        if (scannerState is ScannerUiState.ProductFound) {
+            isCameraActive = false
+            torchEnabled = false
+        }
+    }
 
     val cameraPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
         hasCameraPermission = granted
         isCameraActive = granted
+    }
+
+    val galleryBarcodeLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            val bmp = decodeUriToMutableBitmap(context, uri)
+            if (bmp == null) {
+                onShowError("No se pudo abrir la imagen seleccionada.")
+            } else {
+                val options = BarcodeScannerOptions.Builder()
+                    .setBarcodeFormats(
+                        Barcode.FORMAT_EAN_13,
+                        Barcode.FORMAT_EAN_8,
+                        Barcode.FORMAT_UPC_A,
+                        Barcode.FORMAT_UPC_E,
+                        Barcode.FORMAT_QR_CODE,
+                        Barcode.FORMAT_CODE_128,
+                        Barcode.FORMAT_DATA_MATRIX
+                    )
+                    .build()
+                val scanner = BarcodeScanning.getClient(options)
+                scanner.process(InputImage.fromBitmap(bmp, 0))
+                    .addOnSuccessListener { barcodes ->
+                        val match = barcodes.firstOrNull { !it.rawValue.isNullOrBlank() }?.rawValue
+                        if (!match.isNullOrBlank()) {
+                            manualBarcodeInput = match
+                            isCameraActive = false
+                            onLookupBarcode(match)
+                        } else {
+                            onShowError("No se detectó ningún código de barras o QR en la imagen.")
+                        }
+                    }
+                    .addOnFailureListener {
+                        onShowError("Error al leer el código desde la imagen.")
+                    }
+                    .addOnCompleteListener {
+                        runCatching { scanner.close() }
+                    }
+            }
+        }
     }
 
     LazyColumn(
@@ -1427,7 +1416,7 @@ private fun NutritionBarcodeScannerContent(
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = "ML Kit Vision + Open Food Facts",
+                                    text = "ML Kit · GS1 · Open Food Facts",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = SyncSuccessGreen,
                                     maxLines = 1,
@@ -1435,20 +1424,37 @@ private fun NutritionBarcodeScannerContent(
                                 )
                             }
                         }
-                        if (hasCameraPermission) {
-                            Spacer(modifier = Modifier.width(8.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             OutlinedButton(
-                                onClick = { isCameraActive = !isCameraActive },
+                                onClick = {
+                                    galleryBarcodeLauncher.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                    )
+                                },
                                 shape = RoundedCornerShape(10.dp),
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                                 modifier = Modifier.height(34.dp)
                             ) {
-                                Text(
-                                    text = if (isCameraActive) "Pausar" else "Activar",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = TextStarlight,
-                                    maxLines = 1
-                                )
+                                Icon(Icons.Default.PhotoLibrary, contentDescription = "Desde galería", tint = MoonlightCyan, modifier = Modifier.size(14.dp))
+                            }
+                            if (hasCameraPermission) {
+                                OutlinedButton(
+                                    onClick = {
+                                        isCameraActive = !isCameraActive
+                                        if (!isCameraActive) torchEnabled = false
+                                    },
+                                    shape = RoundedCornerShape(10.dp),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                                    modifier = Modifier.height(34.dp)
+                                ) {
+                                    Text(
+                                        text = if (isCameraActive) "Pausar" else "Activar",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = TextStarlight,
+                                        maxLines = 1
+                                    )
+                                }
                             }
                         }
                     }
@@ -1459,12 +1465,13 @@ private fun NutritionBarcodeScannerContent(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(200.dp)
+                                .height(210.dp)
                                 .clip(RoundedCornerShape(16.dp))
                                 .border(2.dp, SyncSuccessGreen, RoundedCornerShape(16.dp)),
                             contentAlignment = Alignment.Center
                         ) {
                             CameraBarcodePreview(
+                                torchEnabled = torchEnabled,
                                 onBarcodeDetected = { code ->
                                     manualBarcodeInput = code
                                     onLookupBarcode(code)
@@ -1473,13 +1480,35 @@ private fun NutritionBarcodeScannerContent(
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth(0.75f)
-                                    .height(90.dp)
+                                    .height(92.dp)
                                     .border(
                                         width = 2.dp,
                                         color = NocturnalAmber.copy(alpha = 0.85f),
                                         shape = RoundedCornerShape(12.dp)
                                     )
                             )
+                            Surface(
+                                onClick = { torchEnabled = !torchEnabled },
+                                shape = CircleShape,
+                                color = NightBgDeep.copy(alpha = 0.82f),
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (torchEnabled) NocturnalAmber else MinimalHairline
+                                ),
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(10.dp)
+                                    .size(36.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = if (torchEnabled) Icons.Filled.FlashOn else Icons.Filled.FlashOff,
+                                        contentDescription = "Linterna",
+                                        tint = if (torchEnabled) NocturnalAmber else TextStarlight,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
                             Surface(
                                 color = NightBgDeep.copy(alpha = 0.82f),
                                 shape = RoundedCornerShape(8.dp),
@@ -1488,7 +1517,7 @@ private fun NutritionBarcodeScannerContent(
                                     .padding(bottom = 8.dp)
                             ) {
                                 Text(
-                                    text = "Apunta al código EAN-13 o QR del envase",
+                                    text = "Apunta al código EAN-13, GS1 o QR del envase",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = SyncSuccessGreen,
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
@@ -1513,7 +1542,7 @@ private fun NutritionBarcodeScannerContent(
                                     color = TextMoonlight
                                 )
                                 Text(
-                                    text = "Activa la cámara o selecciona un código debajo.",
+                                    text = "Activa la cámara, sube desde galería o usa código manual.",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = TextMutedSlate
                                 )
@@ -1549,11 +1578,11 @@ private fun NutritionBarcodeScannerContent(
                         OutlinedTextField(
                             value = manualBarcodeInput,
                             onValueChange = { manualBarcodeInput = it },
-                            label = { Text("Código EAN-13 / QR") },
-                            placeholder = { Text("Ej: 8480000105042") },
+                            label = { Text("Código EAN / GS1 / QR") },
+                            placeholder = { Text("Ej: 8480000105042 o texto QR") },
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(
-                                keyboardType = KeyboardType.Number,
+                                keyboardType = KeyboardType.Text,
                                 imeAction = ImeAction.Search
                             ),
                             keyboardActions = KeyboardActions(
@@ -1917,6 +1946,25 @@ private fun NutritionBarcodeScannerContent(
                                     fontWeight = FontWeight.Bold
                                 )
                             }
+
+                            Spacer(modifier = Modifier.height(8.dp))
+
+                            OutlinedButton(
+                                onClick = {
+                                    manualBarcodeInput = ""
+                                    onResetScanner()
+                                    if (hasCameraPermission) {
+                                        isCameraActive = true
+                                    }
+                                },
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, MinimalHairline),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Icon(Icons.Default.QrCodeScanner, contentDescription = null, tint = TextStarlight, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Escanear otro código", color = TextStarlight)
+                            }
                         }
                     }
                 }
@@ -1983,23 +2031,11 @@ private fun NutritionPlateAiContent(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         if (uri != null) {
-            try {
-                val bmp = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                    val source = ImageDecoder.createSource(context.contentResolver, uri)
-                    ImageDecoder.decodeBitmap(source) { decoder, _, _ ->
-                        decoder.isMutableRequired = true
-                    }
-                } else {
-                    @Suppress("DEPRECATION")
-                    MediaStore.Images.Media.getBitmap(context.contentResolver, uri)
-                }
-                if (bmp != null) {
-                    capturedBitmap = bmp
-                    val effectiveHint = if (useDescriptionContext) userHint else ""
-                    onAnalyzePhoto(bmp, effectiveHint)
-                }
-            } catch (_: Exception) {
-                // Ignore decode failure
+            val bmp = decodeUriToMutableBitmap(context, uri)
+            if (bmp != null) {
+                capturedBitmap = bmp
+                val effectiveHint = if (useDescriptionContext) userHint else ""
+                onAnalyzePhoto(bmp, effectiveHint)
             }
         }
     }
@@ -3336,12 +3372,37 @@ private fun NutritionBackupDialog(
     )
 }
 
+private fun decodeUriToMutableBitmap(context: Context, uri: Uri): Bitmap? {
+    return try {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val source = ImageDecoder.createSource(context.contentResolver, uri)
+            ImageDecoder.decodeBitmap(source) { decoder, _, _ ->
+                decoder.isMutableRequired = true
+            }
+        } else {
+            @Suppress("DEPRECATION")
+            MediaStore.Images.Media.getBitmap(context.contentResolver, uri)
+        }
+    } catch (_: Exception) {
+        null
+    }
+}
+
 @Composable
 private fun CameraBarcodePreview(
+    torchEnabled: Boolean,
     onBarcodeDetected: (String) -> Unit
 ) {
     val lifecycleOwner = LocalLifecycleOwner.current
     val cameraExecutor = remember { Executors.newSingleThreadExecutor() }
+    var boundCamera by remember { mutableStateOf<Camera?>(null) }
+
+    LaunchedEffect(torchEnabled, boundCamera) {
+        val cam = boundCamera ?: return@LaunchedEffect
+        if (cam.cameraInfo.hasFlashUnit()) {
+            runCatching { cam.cameraControl.enableTorch(torchEnabled) }
+        }
+    }
 
     val mlKitScanner = remember {
         val options = BarcodeScannerOptions.Builder()
@@ -3376,6 +3437,10 @@ private fun CameraBarcodePreview(
 
     DisposableEffect(Unit) {
         onDispose {
+            try {
+                boundCamera?.cameraControl?.enableTorch(false)
+            } catch (_: Exception) {
+            }
             try {
                 mlKitScanner.close()
             } catch (_: Exception) {
@@ -3413,7 +3478,7 @@ private fun CameraBarcodePreview(
                         }
 
                     cameraProvider.unbindAll()
-                    cameraProvider.bindToLifecycle(
+                    boundCamera = cameraProvider.bindToLifecycle(
                         lifecycleOwner,
                         CameraSelector.DEFAULT_BACK_CAMERA,
                         preview,

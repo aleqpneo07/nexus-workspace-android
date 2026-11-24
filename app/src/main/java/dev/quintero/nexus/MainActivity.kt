@@ -89,6 +89,7 @@ import dev.quintero.nexus.core.design.ElectricIndigo
 import dev.quintero.nexus.core.design.ElectricIndigoBright
 import dev.quintero.nexus.core.design.ElectricIndigoContainer
 import dev.quintero.nexus.core.design.MinimalHairline
+import dev.quintero.nexus.core.design.NexusModuleTopBar
 import dev.quintero.nexus.core.design.NexusTheme
 import dev.quintero.nexus.core.design.NightBgDeep
 import dev.quintero.nexus.core.design.NightBgSurface
@@ -98,6 +99,8 @@ import dev.quintero.nexus.core.design.SyncSuccessGreen
 import dev.quintero.nexus.core.design.TextMoonlight
 import dev.quintero.nexus.core.design.TextMutedSlate
 import dev.quintero.nexus.core.design.TextStarlight
+import dev.quintero.nexus.feature.exams.ExamsModuleScreen
+import dev.quintero.nexus.feature.exams.ExamsViewModel
 import dev.quintero.nexus.feature.nutrition.NutritionModuleScreen
 import dev.quintero.nexus.feature.nutrition.NutritionViewModel
 import dev.quintero.nexus.feature.progress.BodyProgressModuleScreen
@@ -114,6 +117,7 @@ class MainActivity : ComponentActivity() {
     private val enfoqueViewModel: EnfoqueViewModel by viewModels()
     private val bodyProgressViewModel: BodyProgressViewModel by viewModels()
     private val nutritionViewModel: NutritionViewModel by viewModels()
+    private val examsViewModel: ExamsViewModel by viewModels()
     private val oAuthNavigationTick = MutableStateFlow(0)
     private val syncManager by lazy { MisCosasCloudSyncManager.getInstance(applicationContext) }
 
@@ -123,6 +127,7 @@ class MainActivity : ComponentActivity() {
         workoutViewModel.refreshTodayDateIfNeeded()
         bodyProgressViewModel.refreshTodayDateIfNeeded()
         nutritionViewModel.refreshTodayDateIfNeeded()
+        examsViewModel.refreshTodayDateIfNeeded()
     }
 
     override fun onStop() {
@@ -143,6 +148,7 @@ class MainActivity : ComponentActivity() {
                 val enfoqueState by enfoqueViewModel.uiState.collectAsStateWithLifecycle()
                 val bodyProgressState by bodyProgressViewModel.uiState.collectAsStateWithLifecycle()
                 val nutritionState by nutritionViewModel.uiState.collectAsStateWithLifecycle()
+                val examsState by examsViewModel.uiState.collectAsStateWithLifecycle()
                 val cloudSyncState by syncManager.syncState.collectAsStateWithLifecycle()
                 val oAuthTick by oAuthNavigationTick.collectAsStateWithLifecycle()
 
@@ -167,7 +173,8 @@ class MainActivity : ComponentActivity() {
                                 onSyncNow = { cb -> syncManager.syncAllNow(cb) },
                                 onDisconnectCloud = { syncManager.disconnectAccount() },
                                 bodyProgressUiState = bodyProgressState,
-                                nutritionUiState = nutritionState
+                                nutritionUiState = nutritionState,
+                                examsUiState = examsState
                             )
                         }
 
@@ -213,6 +220,13 @@ class MainActivity : ComponentActivity() {
                         MisCosasModule.NUTRICION -> {
                             NutritionModuleScreen(
                                 viewModel = nutritionViewModel,
+                                onBackToHub = { activeModule = MisCosasModule.HUB }
+                            )
+                        }
+
+                        MisCosasModule.FECHAS -> {
+                            ExamsModuleScreen(
+                                viewModel = examsViewModel,
                                 onBackToHub = { activeModule = MisCosasModule.HUB }
                             )
                         }
@@ -488,108 +502,45 @@ private fun NightPlannerTopBar(
     onBackToHub: () -> Unit,
     onNavigateToCalendar: () -> Unit
 ) {
-    Surface(
-        color = NightBgDeep,
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .statusBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+    NexusModuleTopBar(
+        title = "Night Planner",
+        subtitle = "Tareas · Agenda · Calendar",
+        icon = Icons.Outlined.TaskAlt,
+        accentColor = ElectricIndigoBright,
+        iconContainerColor = ElectricIndigoContainer,
+        onBackToHub = onBackToHub,
+        backTestTag = "planner_back_to_hub",
+        actions = {
+            Surface(
+                onClick = onNavigateToCalendar,
+                shape = RoundedCornerShape(50),
+                color = if (isCalendarConnected) SyncSuccessGreen.copy(alpha = 0.12f) else NightCardSurface,
+                border = BorderStroke(
+                    1.dp,
+                    if (isCalendarConnected) SyncSuccessGreen.copy(alpha = 0.35f) else MinimalHairline
+                ),
+                modifier = Modifier.testTag("top_calendar_status_pill")
             ) {
                 Row(
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Surface(
-                        onClick = onBackToHub,
-                        shape = CircleShape,
-                        color = NightCardSurface,
-                        border = BorderStroke(1.dp, MinimalHairline),
-                        modifier = Modifier.size(38.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Volver a Nexus",
-                            tint = TextStarlight,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                }
-                Spacer(modifier = Modifier.width(12.dp))
-                Box(
-                    modifier = Modifier
-                        .size(34.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(ElectricIndigoContainer),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.TaskAlt,
-                        contentDescription = "Night Planner",
-                        tint = ElectricIndigoBright,
-                        modifier = Modifier.size(18.dp)
+                    Box(
+                        modifier = Modifier
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(if (isCalendarConnected) SyncSuccessGreen else TextMutedSlate)
                     )
-                }
-                Spacer(modifier = Modifier.width(10.dp))
-                Column {
+                    Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "Night Planner",
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        color = TextMoonlight
+                        text = if (isCalendarConnected) "Calendar Activo" else "Vincular Calendar",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = if (isCalendarConnected) SyncSuccessGreen else TextMutedSlate
                     )
-                        Text(
-                            text = "Tareas · Agenda · Calendar",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = TextMutedSlate
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.width(10.dp))
-
-                Surface(
-                    onClick = onNavigateToCalendar,
-                    shape = RoundedCornerShape(50),
-                    color = if (isCalendarConnected) SyncSuccessGreen.copy(alpha = 0.12f) else NightCardSurface,
-                    border = BorderStroke(
-                        1.dp,
-                        if (isCalendarConnected) SyncSuccessGreen.copy(alpha = 0.35f) else MinimalHairline
-                    ),
-                    modifier = Modifier.testTag("top_calendar_status_pill")
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(7.dp)
-                                .clip(CircleShape)
-                                .background(if (isCalendarConnected) SyncSuccessGreen else TextMutedSlate)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = if (isCalendarConnected) "Calendar Activo" else "Vincular Calendar",
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = if (isCalendarConnected) SyncSuccessGreen else TextMutedSlate
-                        )
-                    }
                 }
             }
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(1.dp)
-                    .background(MinimalHairline)
-            )
         }
-    }
+    )
 }
 
 @Composable

@@ -17,6 +17,8 @@ class NutritionRepository(
     private val prefs: SharedPreferences =
         context.applicationContext.getSharedPreferences("nexus_nutrition_prefs", Context.MODE_PRIVATE)
 
+    private val appContext = context.applicationContext
+
     private val moshi: Moshi = Moshi.Builder()
         .addLast(KotlinJsonAdapterFactory())
         .build()
@@ -38,82 +40,60 @@ class NutritionRepository(
 
     suspend fun ensureSeededIfEmpty() {
         val existingProfile = dao.getProfile()
+        val alreadySeeded = prefs.getBoolean(KEY_INITIAL_SEED_DONE, false)
+        val hasMeals = dao.countMealLogs() > 0
+        if (existingProfile != null && (alreadySeeded || hasMeals)) return
+
+        val seedJson = readAssetOrNull(PERSONAL_SEED_ASSET)
+            ?: readAssetOrNull(DEMO_SEED_ASSET)
+        val parsed = seedJson?.let { runCatching { backupAdapter.fromJson(it.trim()) }.getOrNull() }
+
+        val today = DateTimeHelper.todayIso()
         if (existingProfile == null) {
-            dao.upsertProfile(
-                NutritionDomainHelper.calculateTargets(
-                    weightKg = 78.0,
-                    targetWeightKg = 84.0,
-                    heightCm = 180,
-                    ageYears = 24,
-                    activity = NutritionActivityLevel.ACTIVE,
-                    goal = NutritionGoalType.BULK_HIGH,
-                    customDailyCalories = 3150
-                )
+            val profile = parsed?.profile?.toEntity() ?: NutritionDomainHelper.calculateTargets(
+                weightKg = 75.0,
+                targetWeightKg = 75.0,
+                heightCm = 175,
+                ageYears = 25,
+                activity = NutritionActivityLevel.MODERATE,
+                goal = NutritionGoalType.MAINTAIN,
+                customDailyCalories = 2400
             )
+            dao.upsertProfile(profile)
         }
 
-        val alreadySeeded = prefs.getBoolean(KEY_INITIAL_SEED_DONE, false)
-        if (!alreadySeeded && dao.countMealLogs() == 0) {
-            val today = DateTimeHelper.todayIso()
-            val starterMeals = listOf(
-                NutritionMealLogEntity(
-                    id = "seed-meal-breakfast-1",
-                    dateIso = today,
-                    mealType = MealType.BREAKFAST.name,
-                    foodName = "Copos de Avena Suaves Integrales",
-                    brandOrSource = "Hacendado · EAN",
-                    servingGrams = 60,
-                    calories = 223,
-                    proteinG = 8,
-                    carbsG = 35,
-                    fatG = 4,
-                    barcode = "4008713700626",
-                    nutriScore = "A",
-                    updatedAtMillis = 1_000L
-                ),
-                NutritionMealLogEntity(
-                    id = "seed-meal-breakfast-2",
-                    dateIso = today,
-                    mealType = MealType.BREAKFAST.name,
-                    foodName = "Yogur Proteico Natural +Proteínas",
-                    brandOrSource = "Hacendado · EAN",
-                    servingGrams = 240,
-                    calories = 125,
-                    proteinG = 24,
-                    carbsG = 7,
-                    fatG = 0,
-                    barcode = "8480000105042",
-                    nutriScore = "A",
-                    updatedAtMillis = 2_000L
-                ),
-                NutritionMealLogEntity(
-                    id = "seed-meal-lunch-1",
-                    dateIso = today,
-                    mealType = MealType.LUNCH.name,
-                    foodName = "Pechuga de Pollo a la Plancha con Arroz Basmati",
-                    brandOrSource = "Gemini IA · Foto",
-                    servingGrams = 380,
-                    calories = 540,
-                    proteinG = 48,
-                    carbsG = 60,
-                    fatG = 10,
-                    ingredientsSummary = "Pechuga de pollo (180g), Arroz basmati (150g), Brócoli (50g)",
-                    updatedAtMillis = 3_000L
-                )
-            )
-            dao.upsertMealLogs(starterMeals)
-            dao.upsertDailyMetric(
-                NutritionDailyMetricEntity(
-                    dateIso = today,
-                    waterMl = 1500,
-                    loggedWeightKg = 78.0,
-                    notes = "Día activo",
-                    updatedAtMillis = 3_000L
-                )
-            )
+        if (!alreadySeeded && !hasMeals && parsed != null) {
+            val starterMeals = parsed.mealLogs
+                .filter { it.id.isNotBlank() && it.foodName.isNotBlank() }
+                .map { dto ->
+                    val resolvedDate = if (dto.dateIso.isBlank() || dto.dateIso.equals("TODAY", ignoreCase = true)) {
+                        today
+                    } else {
+                        dto.dateIso
+                    }
+                    dto.copy(dateIso = resolvedDate).toEntity()
+                }
+            if (starterMeals.isNotEmpty()) {
+                dao.upsertMealLogs(starterMeals)
+            }
+            val starterMetrics = parsed.dailyMetrics.map { dto ->
+                val resolvedDate = if (dto.dateIso.isBlank() || dto.dateIso.equals("TODAY", ignoreCase = true)) {
+                    today
+                } else {
+                    dto.dateIso
+                }
+                dto.copy(dateIso = resolvedDate).toEntity()
+            }
+            if (starterMetrics.isNotEmpty()) {
+                dao.upsertDailyMetrics(starterMetrics)
+            }
             prefs.edit().putBoolean(KEY_INITIAL_SEED_DONE, true).apply()
         }
     }
+
+    private fun readAssetOrNull(assetName: String): String? = runCatching {
+        appContext.assets.open(assetName).bufferedReader(Charsets.UTF_8).use { it.readText() }
+    }.getOrNull()
 
     suspend fun getProfileOrDefault(): NutritionProfileEntity {
         return dao.getProfile() ?: NutritionProfileEntity()
@@ -138,6 +118,15 @@ class NutritionRepository(
 
     suspend fun saveDailyMetric(metric: NutritionDailyMetricEntity) {
         dao.upsertDailyMetric(metric.copy(updatedAtMillis = System.currentTimeMillis()))
+    }
+
+    suspend fun replaceAllFromSync(
+        profile: NutritionProfileEntity,
+        mealLogs: List<NutritionMealLogEntity>,
+        dailyMetrics: List<NutritionDailyMetricEntity>
+    ) {
+        prefs.edit().putBoolean(KEY_INITIAL_SEED_DONE, true).apply()
+        dao.replaceAll(profile, mealLogs, dailyMetrics)
     }
 
     fun exportBackupJson(
@@ -180,5 +169,7 @@ class NutritionRepository(
     companion object {
         private const val KEY_INITIAL_SEED_DONE = "nutrition_initial_seed_v1"
         private const val KEY_GEMINI_API_KEY = "nutrition_gemini_api_key"
+        private const val PERSONAL_SEED_ASSET = "nutrition_seed.json"
+        private const val DEMO_SEED_ASSET = "demo_nutrition.json"
     }
 }

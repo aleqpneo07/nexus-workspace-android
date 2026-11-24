@@ -129,6 +129,7 @@ import dev.quintero.nexus.core.design.EnfoqueCoralContainer
 import dev.quintero.nexus.core.design.EnfoqueCoralSoft
 import dev.quintero.nexus.core.design.MinimalHairline
 import dev.quintero.nexus.core.design.MoonlightCyan
+import dev.quintero.nexus.core.design.NexusModuleTopBar
 import dev.quintero.nexus.core.design.NightBgDeep
 import dev.quintero.nexus.core.design.NightBgSurface
 import dev.quintero.nexus.core.design.NightBorderSubtle
@@ -415,136 +416,69 @@ private fun EnfoqueTopBar(
     onOpenCloudBackup: () -> Unit,
     onOpenNewTask: () -> Unit
 ) {
-    Surface(
-        color = NightBgDeep,
-        modifier = Modifier
-            .fillMaxWidth()
-            .statusBarsPadding()
-    ) {
-        Column {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically
+    NexusModuleTopBar(
+        title = "Enfoque",
+        subtitle = "$activeCount activas · $averageProgress% progreso",
+        icon = Icons.Outlined.DonutLarge,
+        accentColor = EnfoqueCoralSoft,
+        iconContainerColor = EnfoqueCoralContainer,
+        onBackToHub = onBackToHub,
+        backTestTag = "enfoque_back_to_hub",
+        actions = {
+            Surface(
+                onClick = onOpenCloudBackup,
+                shape = CircleShape,
+                color = if (cloudAccount != null) EnfoqueCoralContainer else NightCardSurface,
+                border = BorderStroke(
+                    1.dp,
+                    if (cloudAccount != null) EnfoqueCoralSoft.copy(alpha = 0.4f) else MinimalHairline
+                ),
+                modifier = Modifier.size(36.dp)
             ) {
-                Surface(
-                    onClick = onBackToHub,
-                    shape = CircleShape,
-                    color = NightCardSurface,
-                    border = BorderStroke(1.dp, MinimalHairline),
-                    modifier = Modifier.size(38.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
+                Box(contentAlignment = Alignment.Center) {
+                    if (isSyncing) {
+                        CircularProgressIndicator(
+                            strokeWidth = 1.8.dp,
+                            color = EnfoqueCoralSoft,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    } else {
                         Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Volver a Mis cosas",
-                            tint = TextStarlight,
+                            imageVector = if (cloudAccount != null) Icons.Outlined.CloudDone else Icons.Outlined.CloudQueue,
+                            contentDescription = "Backup y Nube",
+                            tint = if (cloudAccount != null) EnfoqueCoralSoft else TextMutedSlate,
                             modifier = Modifier.size(18.dp)
                         )
                     }
                 }
+            }
 
-                Spacer(modifier = Modifier.width(12.dp))
-
-                Box(
-                    modifier = Modifier
-                        .size(34.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(EnfoqueCoralContainer)
-                        .border(1.dp, EnfoqueCoralSoft.copy(alpha = 0.28f), RoundedCornerShape(10.dp)),
-                    contentAlignment = Alignment.Center
+            Surface(
+                onClick = onOpenNewTask,
+                shape = RoundedCornerShape(50),
+                color = EnfoqueCoralSoft.copy(alpha = 0.16f),
+                border = BorderStroke(1.dp, EnfoqueCoralSoft.copy(alpha = 0.42f))
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.DonutLarge,
+                        imageVector = Icons.Default.Add,
                         contentDescription = null,
                         tint = EnfoqueCoralSoft,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(15.dp)
                     )
-                }
-
-                Spacer(modifier = Modifier.width(10.dp))
-
-                Column(modifier = Modifier.weight(1f)) {
+                    Spacer(modifier = Modifier.width(4.dp))
                     Text(
-                        text = "Enfoque",
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        color = TextMoonlight,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        text = "Nueva",
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                        color = EnfoqueCoralSoft
                     )
-                    Text(
-                        text = "$activeCount activas · $averageProgress% progreso",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TextMutedSlate,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-
-                Surface(
-                    onClick = onOpenCloudBackup,
-                    shape = CircleShape,
-                    color = if (cloudAccount != null) EnfoqueCoralContainer else NightCardSurface,
-                    border = BorderStroke(
-                        1.dp,
-                        if (cloudAccount != null) EnfoqueCoralSoft.copy(alpha = 0.4f) else MinimalHairline
-                    ),
-                    modifier = Modifier.size(36.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        if (isSyncing) {
-                            CircularProgressIndicator(
-                                strokeWidth = 1.8.dp,
-                                color = EnfoqueCoralSoft,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        } else {
-                            Icon(
-                                imageVector = if (cloudAccount != null) Icons.Outlined.CloudDone else Icons.Outlined.CloudQueue,
-                                contentDescription = "Backup y Nube",
-                                tint = if (cloudAccount != null) EnfoqueCoralSoft else TextMutedSlate,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.width(8.dp))
-
-                Surface(
-                    onClick = onOpenNewTask,
-                    shape = RoundedCornerShape(11.dp),
-                    color = EnfoqueCoralSoft.copy(alpha = 0.16f),
-                    border = BorderStroke(1.dp, EnfoqueCoralSoft.copy(alpha = 0.42f))
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Add,
-                            contentDescription = null,
-                            tint = EnfoqueCoralSoft,
-                            modifier = Modifier.size(15.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = "Nueva",
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                            color = EnfoqueCoralSoft
-                        )
-                    }
                 }
             }
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(1.dp)
-                    .background(MinimalHairline)
-            )
         }
-    }
+    )
 }
 
 @Composable

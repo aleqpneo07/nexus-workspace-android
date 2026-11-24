@@ -331,7 +331,12 @@ class OpenFoodFactsClient {
                 return@withContext Result.success(instantLocal)
             }
 
-            // 4. If the user scanned a 2D QR code containing a URL or product text (not a numeric EAN),
+            // 4. If the user scanned a 2D QR code with direct JSON/nutrition payload, parse locally first
+            parseDirectQrNutritionPayload(rawTrimmed)?.let { directProduct ->
+                return@withContext Result.success(directProduct)
+            }
+
+            // 5. If the user scanned a 2D QR code containing a URL or product text (not a numeric EAN),
             // extract keywords from the QR payload and search Open Food Facts by name!
             val qrKeywords = extractKeywordsFromQrContent(rawTrimmed)
             if (qrKeywords.isNotBlank()) {
@@ -349,11 +354,33 @@ class OpenFoodFactsClient {
         }
 
     internal fun extractEanFromRawCode(raw: String): String? {
-        val clean = raw.replace(" ", "").trim()
+        val clean = raw
+            .replace("]C1", "")
+            .replace("]d2", "")
+            .replace("]Q3", "")
+            .replace("]E0", "")
+            .replace("]e0", "")
+            .replace("\u001D", "")
+            .replace(" ", "")
+            .trim()
+
         if (clean.all { it.isDigit() } && clean.length in 8..14) {
-            return clean
+            return if (clean.length == 14 && clean.startsWith("0")) clean.drop(1) else clean
         }
-        // Look for 13-digit or 8-digit EAN inside a QR URL or GS1 string
+
+        // GS1 Application Identifier (01) GTIN-14 inside 2D supermarket QR / DataMatrix or GS1 Digital Link URLs
+        val gs1Regex = Regex("""(?:^|\(|/|[^0-9])01\)?(\d{14})""")
+        gs1Regex.find(clean)?.groupValues?.getOrNull(1)?.let { gtin14 ->
+            return if (gtin14.startsWith("0")) gtin14.drop(1) else gtin14
+        }
+
+        // Common URL query params (?gtin=..., ?ean=..., ?barcode=..., /product/...)
+        val urlCodeRegex = Regex("""(?:gtin|ean|barcode|code|product)[=/](\d{8,14})""", RegexOption.IGNORE_CASE)
+        urlCodeRegex.find(clean)?.groupValues?.getOrNull(1)?.let { paramCode ->
+            return if (paramCode.length == 14 && paramCode.startsWith("0")) paramCode.drop(1) else paramCode
+        }
+
+        // Look for standalone 13-digit, GTIN-14 or 8-digit EAN inside a URL or arbitrary QR string
         val ean13Regex = Regex("""(?<!\d)(\d{13})(?!\d)""")
         ean13Regex.find(clean)?.groupValues?.getOrNull(1)?.let { return it }
 
@@ -363,8 +390,76 @@ class OpenFoodFactsClient {
         val ean8Regex = Regex("""(?<!\d)(\d{8})(?!\d)""")
         ean8Regex.find(clean)?.groupValues?.getOrNull(1)?.let { return it }
 
+        // Last resort for unseparated continuous digit payloads containing a 13-digit European prefix
+        val embeddedEuroEan = Regex("""(?:84|40|30|54|50|80)\d{11}""")
+        embeddedEuroEan.find(clean)?.value?.let { return it }
+
         return null
     }
+
+    internal fun parseDirectQrNutritionPayload(raw: String): ScannedProductInfo? {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return null
+
+        if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
+            val obj = runCatching { JSONObject(trimmed) }.getOrNull()
+            if (obj != null) {
+                val name = obj.optString("name").ifBlank {
+                    obj.optString("nombre").ifBlank { obj.optString("foodName") }
+                }.trim()
+                val kcal = obj.optInt("kcal", -1).let {
+                    if (it >= 0) it else obj.optInt("calories", obj.optInt("caloriesPer100g", -1))
+                }
+                if (name.isNotBlank() && kcal >= 0) {
+                    val protein = obj.optDouble("protein", obj.optDouble("proteinas", obj.optDouble("proteinG", 0.0))).roundToInt()
+                    val carbs = obj.optDouble("carbs", obj.optDouble("carbohidratos", obj.optDouble("carbsG", 0.0))).roundToInt()
+                    val fat = obj.optDouble("fat", obj.optDouble("grasas", obj.optDouble("fatG", 0.0))).roundToInt()
+                    val brand = obj.optString("brand", obj.optString("marca", "QR Directo")).ifBlank { "QR Directo" }
+                    val serving = obj.optInt("grams", obj.optInt("servingGrams", 100)).coerceIn(1, 2000)
+                    return ScannedProductInfo(
+                        barcode = obj.optString("barcode", obj.optString("ean", "QR-JSON")),
+                        name = name,
+                        brand = brand,
+                        caloriesPer100g = kcal.coerceIn(0, 1200),
+                        proteinPer100g = protein.coerceIn(0, 100),
+                        carbsPer100g = carbs.coerceIn(0, 100),
+                        fatPer100g = fat.coerceIn(0, 100),
+                        servingGramsDefault = serving,
+                        nutriScore = obj.optString("nutriScore").takeIf { it.isNotBlank() }
+                    )
+                }
+            }
+        }
+
+        val kcalMatch = Regex("""(\d{1,4})\s*kcal""", RegexOption.IGNORE_CASE).find(trimmed)
+        val protMatch = Regex("""\b(?:prot(?:e[ií]n(?:as?|s)?)?|p)\s*[:=]?\s*(\d{1,3}(?:[.,]\d)?)\s*g?""", RegexOption.IGNORE_CASE).find(trimmed)
+        if (kcalMatch != null && protMatch != null) {
+            val kcal = kcalMatch.groupValues[1].toIntOrNull()?.coerceIn(0, 1200) ?: return null
+            val pro = protMatch.groupValues[1].replace(',', '.').toDoubleOrNull()?.roundToInt()?.coerceIn(0, 100) ?: 0
+            val carbMatch = Regex("""\b(?:carb(?:ohidratos?|os?|s)?|hidratos?|hc|c)\s*[:=]?\s*(\d{1,3}(?:[.,]\d)?)\s*g?""", RegexOption.IGNORE_CASE).find(trimmed)
+            val fatMatch = Regex("""\b(?:grasas?|fats?|l[ií]p(?:idos)?|g)\s*[:=]?\s*(\d{1,3}(?:[.,]\d)?)\s*g?""", RegexOption.IGNORE_CASE).find(trimmed)
+            val carbs = carbMatch?.groupValues?.getOrNull(1)?.replace(',', '.')?.toDoubleOrNull()?.roundToInt()?.coerceIn(0, 100) ?: 0
+            val fat = fatMatch?.groupValues?.getOrNull(1)?.replace(',', '.')?.toDoubleOrNull()?.roundToInt()?.coerceIn(0, 100) ?: 0
+            val labelName = trimmed.lineSequence().firstOrNull { !it.contains("kcal", ignoreCase = true) && it.length in 3..50 }
+                ?.trim()
+                ?: "Alimento desde QR"
+            return ScannedProductInfo(
+                barcode = "QR-${absHash(trimmed)}",
+                name = labelName,
+                brand = "QR Nutricional",
+                caloriesPer100g = kcal,
+                proteinPer100g = pro,
+                carbsPer100g = carbs,
+                fatPer100g = fat,
+                servingGramsDefault = 100
+            )
+        }
+
+        return null
+    }
+
+    private fun absHash(value: String): String =
+        kotlin.math.abs(value.hashCode()).toString().take(8)
 
     private fun extractKeywordsFromQrContent(raw: String): String {
         val cleaned = raw

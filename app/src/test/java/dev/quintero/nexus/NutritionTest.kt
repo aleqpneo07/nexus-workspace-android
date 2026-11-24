@@ -10,17 +10,24 @@ import dev.quintero.nexus.core.database.NexusDatabase
 import dev.quintero.nexus.feature.nutrition.GeminiPlateAiAnalyzer
 import dev.quintero.nexus.feature.nutrition.MealType
 import dev.quintero.nexus.feature.nutrition.NutritionActivityLevel
+import dev.quintero.nexus.feature.nutrition.NutritionDailyMetricDto
 import dev.quintero.nexus.feature.nutrition.NutritionDailyMetricEntity
 import dev.quintero.nexus.feature.nutrition.NutritionDomainHelper
 import dev.quintero.nexus.feature.nutrition.NutritionGoalType
+import dev.quintero.nexus.feature.nutrition.NutritionMealLogDto
 import dev.quintero.nexus.feature.nutrition.NutritionMealLogEntity
+import dev.quintero.nexus.feature.nutrition.NutritionProfileDto
+import dev.quintero.nexus.feature.nutrition.NutritionProfileEntity
 import dev.quintero.nexus.feature.nutrition.NutritionRepository
 import dev.quintero.nexus.feature.nutrition.OpenFoodFactsClient
+import dev.quintero.nexus.sync.MisCosasSyncEngine
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -263,6 +270,138 @@ class NutritionTest {
             assertEquals(roomColsMeals, readTableColumns(rawDb, "nutrition_meal_logs"))
             assertEquals(roomColsMetrics, readTableColumns(rawDb, "nutrition_daily_metrics"))
         }
+    }
+
+    @Test
+    fun openFoodFactsClient_extractsEanFromGs1QrUrlsAndBarcodes() {
+        val client = OpenFoodFactsClient()
+        assertEquals("8480000105042", client.extractEanFromRawCode("8480000105042"))
+        assertEquals("8480000105042", client.extractEanFromRawCode("01084800001050421526123110LOTE42"))
+        assertEquals("8480000105042", client.extractEanFromRawCode("]Q3(01)08480000105042(15)261231"))
+        assertEquals("8480000105042", client.extractEanFromRawCode("https://id.gs1.org/01/08480000105042/10/ABC"))
+        assertNull(client.extractEanFromRawCode("https://example.com/carta-restaurante"))
+    }
+
+    @Test
+    fun openFoodFactsClient_parsesDirectQrNutritionJsonAndTextPayloads() {
+        val client = OpenFoodFactsClient()
+
+        val jsonProduct = client.parseDirectQrNutritionPayload(
+            """{"name":"Bowl Pollo Teriyaki","kcal":165,"protein":18,"carbs":14,"fat":4,"grams":320}"""
+        )
+        assertNotNull(jsonProduct)
+        assertEquals("Bowl Pollo Teriyaki", jsonProduct?.name)
+        assertEquals(165, jsonProduct?.caloriesPer100g)
+        assertEquals(18, jsonProduct?.proteinPer100g)
+        assertEquals(14, jsonProduct?.carbsPer100g)
+        assertEquals(4, jsonProduct?.fatPer100g)
+        assertEquals(320, jsonProduct?.servingGramsDefault)
+
+        val textProduct = client.parseDirectQrNutritionPayload(
+            "Tupper Arroz con Pavo\n148 kcal | Prot: 16g | Carbs: 17g | Grasas: 2g"
+        )
+        assertNotNull(textProduct)
+        assertEquals("Tupper Arroz con Pavo", textProduct?.name)
+        assertEquals(148, textProduct?.caloriesPer100g)
+        assertEquals(16, textProduct?.proteinPer100g)
+        assertEquals(17, textProduct?.carbsPer100g)
+        assertEquals(2, textProduct?.fatPer100g)
+    }
+
+    @Test
+    fun syncEngine_mergesNutritionWithLwwAndMealTombstones() {
+        val topicA = MisCosasSyncEngine.deriveNutritionTopic("user@example.com", "dGVzdC1rZXk=")
+        val topicB = MisCosasSyncEngine.deriveNutritionTopic("  USER@example.com ", "dGVzdC1rZXk=")
+        assertTrue(topicA.startsWith("nexus_nutrition_"))
+        assertEquals(topicA, topicB)
+
+        val localProfile = NutritionProfileEntity(
+            weightKg = 75.0,
+            targetWeightKg = 77.0,
+            dailyCalorieGoal = 2400,
+            updatedAtMillis = 100L
+        )
+        val remoteProfile = NutritionProfileDto(
+            weightKg = 76.2,
+            targetWeightKg = 78.0,
+            dailyCalorieGoal = 2850,
+            proteinGoalG = 170,
+            carbsGoalG = 350,
+            fatGoalG = 85,
+            waterGoalMl = 3000,
+            updatedAtMillis = 500L
+        )
+
+        val localMeals = listOf(
+            NutritionMealLogEntity(
+                id = "m-1",
+                dateIso = "2026-11-24",
+                foodName = "Avena local",
+                calories = 320,
+                updatedAtMillis = 100L
+            ),
+            NutritionMealLogEntity(
+                id = "m-delete",
+                dateIso = "2026-11-24",
+                foodName = "Snack borrado",
+                calories = 150,
+                updatedAtMillis = 200L
+            )
+        )
+        val remoteMeals = listOf(
+            NutritionMealLogDto(
+                id = "m-1",
+                dateIso = "2026-11-24",
+                foodName = "Avena con whey",
+                calories = 460,
+                proteinG = 34,
+                updatedAtMillis = 400L
+            ),
+            NutritionMealLogDto(
+                id = "m-2",
+                dateIso = "2026-11-24",
+                foodName = "Salmón con arroz",
+                calories = 710,
+                proteinG = 46,
+                updatedAtMillis = 450L
+            )
+        )
+        val localMetrics = listOf(
+            NutritionDailyMetricEntity(
+                dateIso = "2026-11-24",
+                waterMl = 1200,
+                updatedAtMillis = 100L
+            )
+        )
+        val remoteMetrics = listOf(
+            NutritionDailyMetricDto(
+                dateIso = "2026-11-24",
+                waterMl = 2250,
+                loggedWeightKg = 76.2,
+                updatedAtMillis = 600L
+            )
+        )
+
+        val result = MisCosasSyncEngine.mergeNutrition(
+            localProfile = localProfile,
+            localMealLogs = localMeals,
+            localDailyMetrics = localMetrics,
+            localTombstones = mapOf("m-delete" to 900L),
+            remoteProfile = remoteProfile,
+            remoteMealLogs = remoteMeals,
+            remoteDailyMetrics = remoteMetrics,
+            remoteTombstones = emptyMap()
+        )
+
+        assertTrue(result.changedLocal)
+        assertFalse(result.shouldPushBack)
+        assertEquals(2850, result.mergedProfile.dailyCalorieGoal)
+        assertEquals(76.2, result.mergedProfile.weightKg, 0.01)
+        assertEquals(2, result.mergedMealLogs.size)
+        assertNull(result.mergedMealLogs.find { it.id == "m-delete" })
+        assertEquals("Avena con whey", result.mergedMealLogs.first { it.id == "m-1" }.foodName)
+        assertEquals(2250, result.mergedDailyMetrics.first { it.dateIso == "2026-11-24" }.waterMl)
+        assertTrue(result.mergedTombstones.containsKey("m-delete"))
     }
 
     private fun readTableColumns(db: SupportSQLiteDatabase, tableName: String): Map<String, String> {

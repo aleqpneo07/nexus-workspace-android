@@ -124,53 +124,7 @@ fun UniversityScheduleScreen(
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // 1. Header Banner
-        item(key = "uni_header") {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(22.dp),
-                colors = CardDefaults.cardColors(containerColor = NightCardElevated),
-                border = BorderStroke(1.dp, NightBorderSubtle)
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(18.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(44.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(ElectricIndigo.copy(alpha = 0.14f)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.School,
-                            contentDescription = null,
-                            tint = ElectricIndigoBright,
-                            modifier = Modifier.size(24.dp)
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(14.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Mi Horario",
-                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                            color = TextMoonlight
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = UniversityScheduleRepository.courseSubtitle,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = TextMutedSlate
-                        )
-                    }
-                }
-            }
-        }
-
-        // 2. Live Class Tracker Card
+        // 1. Live Class Tracker Card
         item(key = "uni_live_tracker") {
             LiveScheduleTrackerCard(
                 status = liveStatus,
@@ -190,8 +144,8 @@ fun UniversityScheduleScreen(
                                     entry.session.startMinutes == highlightStart
                             }
                             if (targetIdx >= 0) {
-                                // Account for the 4 fixed items above entries
-                                listState.animateScrollToItem(4 + targetIdx)
+                                // Account for the 3 fixed items above entries (live tracker, filters, day strip)
+                                listState.animateScrollToItem(3 + targetIdx)
                             }
                         } else {
                             listState.animateScrollToItem(0)

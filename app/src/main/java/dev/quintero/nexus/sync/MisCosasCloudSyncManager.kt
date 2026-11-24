@@ -4,9 +4,13 @@ import android.content.Context
 import android.content.SharedPreferences
 import dev.quintero.nexus.core.crypto.SyncCryptoManager
 import dev.quintero.nexus.core.database.NexusDatabase
+import dev.quintero.nexus.feature.exams.ExamRepository
+import dev.quintero.nexus.feature.exams.toBackupDto
 import dev.quintero.nexus.feature.focus.EnfoqueCloudAccount
 import dev.quintero.nexus.feature.focus.EnfoqueNtfySyncService
 import dev.quintero.nexus.feature.focus.EnfoqueRepository
+import dev.quintero.nexus.feature.nutrition.NutritionRepository
+import dev.quintero.nexus.feature.nutrition.toDto as nutritionToDto
 import dev.quintero.nexus.feature.progress.BodyProgressRepository
 import dev.quintero.nexus.feature.progress.toDto
 import dev.quintero.nexus.sync.MisCosasSyncEngine.toCloudDto
@@ -48,6 +52,8 @@ class MisCosasCloudSyncManager private constructor(context: Context) {
     private val workoutRepo = WorkoutRepository(db.workoutDao())
     private val enfoqueRepo = EnfoqueRepository(appContext, db.enfoqueDao())
     private val progressRepo = BodyProgressRepository(appContext, db.bodyProgressDao())
+    private val nutritionRepo = NutritionRepository(appContext, db.nutritionDao())
+    private val examRepo = ExamRepository(appContext, db.examDao())
 
     private val prefs: SharedPreferences =
         appContext.getSharedPreferences("nexus_cloud_prefs", Context.MODE_PRIVATE)
@@ -59,6 +65,8 @@ class MisCosasCloudSyncManager private constructor(context: Context) {
     private val workoutEnvAdapter = moshi.adapter(WorkoutCloudEnvelope::class.java)
     private val nightEnvAdapter = moshi.adapter(NightCloudEnvelope::class.java)
     private val progressEnvAdapter = moshi.adapter(BodyProgressCloudEnvelope::class.java)
+    private val nutritionEnvAdapter = moshi.adapter(NutritionCloudEnvelope::class.java)
+    private val examsEnvAdapter = moshi.adapter(ExamsCloudEnvelope::class.java)
     private val tombstoneMapType =
         Types.newParameterizedType(Map::class.java, String::class.java, Long::class.javaObjectType)
     private val tombstoneAdapter = moshi.adapter<Map<String, Long>>(tombstoneMapType)
@@ -118,6 +126,16 @@ class MisCosasCloudSyncManager private constructor(context: Context) {
                 prefs.edit().putString(KEY_PROGRESS_TOPIC, derived).apply()
             }
         }
+        val nutritionTopic = prefs.getString(KEY_NUTRITION_TOPIC, "").orEmpty().ifBlank {
+            MisCosasSyncEngine.deriveNutritionTopic(id, keyB64).also { derived ->
+                prefs.edit().putString(KEY_NUTRITION_TOPIC, derived).apply()
+            }
+        }
+        val examsTopic = prefs.getString(KEY_EXAMS_TOPIC, "").orEmpty().ifBlank {
+            MisCosasSyncEngine.deriveExamsTopic(id, keyB64).also { derived ->
+                prefs.edit().putString(KEY_EXAMS_TOPIC, derived).apply()
+            }
+        }
         activeKeyBytes = keyBytes
         return MisCosasSyncUiState(
             isConnected = true,
@@ -126,6 +144,8 @@ class MisCosasCloudSyncManager private constructor(context: Context) {
             entrenoTopicId = entrenoTopic,
             nightTopicId = nightTopic,
             progressTopicId = progressTopic,
+            nutritionTopicId = nutritionTopic,
+            examsTopicId = examsTopic,
             lastSyncAtMillis = lastSync
         )
     }
@@ -163,6 +183,8 @@ class MisCosasCloudSyncManager private constructor(context: Context) {
                 val keyBytes = SyncCryptoManager.deriveKeyBytes(cleanId, cleanPass)
                 val keyB64 = SyncCryptoManager.encodeKeyBase64(keyBytes)
                 val progressTopic = MisCosasSyncEngine.deriveBodyProgressTopic(cleanId, keyB64)
+                val nutritionTopic = MisCosasSyncEngine.deriveNutritionTopic(cleanId, keyB64)
+                val examsTopic = MisCosasSyncEngine.deriveExamsTopic(cleanId, keyB64)
                 activeKeyBytes = keyBytes
                 prefs.edit()
                     .putString(KEY_IDENTIFIER, cleanId)
@@ -171,6 +193,8 @@ class MisCosasCloudSyncManager private constructor(context: Context) {
                     .putString(KEY_ENTRENO_TOPIC, entrenoTopic)
                     .putString(KEY_NIGHT_TOPIC, nightTopic)
                     .putString(KEY_PROGRESS_TOPIC, progressTopic)
+                    .putString(KEY_NUTRITION_TOPIC, nutritionTopic)
+                    .putString(KEY_EXAMS_TOPIC, examsTopic)
                     .apply()
                 enfoqueRepo.connectCloudAccount(cleanId, cleanPass)
 
@@ -182,6 +206,8 @@ class MisCosasCloudSyncManager private constructor(context: Context) {
                         entrenoTopicId = entrenoTopic,
                         nightTopicId = nightTopic,
                         progressTopicId = progressTopic,
+                        nutritionTopicId = nutritionTopic,
+                        examsTopicId = examsTopic,
                         isSyncing = true,
                         lastSyncAtMillis = it.lastSyncAtMillis,
                         lastError = null
@@ -192,7 +218,7 @@ class MisCosasCloudSyncManager private constructor(context: Context) {
                 if (isAppInForeground) {
                     restartLiveStreamLocked()
                 }
-                "Nube E2EE conectada para $cleanId (Enfoque, Entreno, Night Planner y Progreso físico)"
+                "Nube E2EE conectada para $cleanId (6 módulos sincronizados)"
             }.onSuccess { msg ->
                 scope.launch(Dispatchers.Main) {
                     onComplete?.invoke(Result.success(msg))
@@ -225,6 +251,8 @@ class MisCosasCloudSyncManager private constructor(context: Context) {
                 .remove(KEY_ENTRENO_TOPIC)
                 .remove(KEY_NIGHT_TOPIC)
                 .remove(KEY_PROGRESS_TOPIC)
+                .remove(KEY_NUTRITION_TOPIC)
+                .remove(KEY_EXAMS_TOPIC)
                 .remove(KEY_LAST_SYNC_MILLIS)
                 .apply()
             enfoqueRepo.disconnectCloudAccount()
@@ -308,6 +336,22 @@ class MisCosasCloudSyncManager private constructor(context: Context) {
         notifyLocalMutation(SyncModule.PROGRESO_FISICO)
     }
 
+    fun markNutritionMealDeleted(mealId: String) {
+        if (mealId.isBlank()) return
+        val map = loadTombstones(KEY_NUTRITION_TOMBSTONES).toMutableMap()
+        map[mealId] = System.currentTimeMillis()
+        saveTombstones(KEY_NUTRITION_TOMBSTONES, map)
+        notifyLocalMutation(SyncModule.NUTRICION)
+    }
+
+    fun markExamDeleted(examId: String) {
+        if (examId.isBlank()) return
+        val map = loadTombstones(KEY_EXAMS_TOMBSTONES).toMutableMap()
+        map[examId] = System.currentTimeMillis()
+        saveTombstones(KEY_EXAMS_TOMBSTONES, map)
+        notifyLocalMutation(SyncModule.FECHAS)
+    }
+
     fun notifyLocalMutation(module: SyncModule) {
         if (!_syncState.value.isConnected) return
         synchronized(mutationJobs) {
@@ -321,6 +365,8 @@ class MisCosasCloudSyncManager private constructor(context: Context) {
                             SyncModule.ENTRENO -> syncEntrenoLocked(forcePushLocal = true)
                             SyncModule.NIGHT_PLANNER -> syncNightLocked(forcePushLocal = true)
                             SyncModule.PROGRESO_FISICO -> syncProgressLocked(forcePushLocal = true)
+                            SyncModule.NUTRICION -> syncNutritionLocked(forcePushLocal = true)
+                            SyncModule.FECHAS -> syncExamsLocked(forcePushLocal = true)
                             SyncModule.ENFOQUE -> {
                                 getCurrentEnfoqueAccount()?.let { acc ->
                                     enfoqueRepo.pushCloudSnapshot(acc)
@@ -356,6 +402,12 @@ class MisCosasCloudSyncManager private constructor(context: Context) {
 
             val progressUpdated = syncProgressLocked(forcePushLocal = false)
             if (progressUpdated) updates += "Progreso físico"
+
+            val nutritionUpdated = syncNutritionLocked(forcePushLocal = false)
+            if (nutritionUpdated) updates += "Nutrición"
+
+            val examsUpdated = syncExamsLocked(forcePushLocal = false)
+            if (examsUpdated) updates += "Fechas"
 
             val summary = if (updates.isEmpty()) {
                 "Todo al día"
@@ -509,6 +561,139 @@ class MisCosasCloudSyncManager private constructor(context: Context) {
         return merge.changedLocal
     }
 
+    private suspend fun syncNutritionLocked(forcePushLocal: Boolean): Boolean {
+        val topicId = _syncState.value.nutritionTopicId
+        val keyBytes = activeKeyBytes
+        if (topicId.isBlank() || keyBytes == null) return false
+
+        nutritionRepo.ensureSeededIfEmpty()
+        val localProfile = nutritionRepo.getProfileOrDefault()
+        val localMeals = nutritionRepo.getAllMealLogs()
+        val localMetrics = nutritionRepo.getAllDailyMetrics()
+        val localTombstones = loadTombstones(KEY_NUTRITION_TOMBSTONES)
+
+        val remoteEnv = fetchLatestEnvelope(topicId, keyBytes) { json ->
+            runCatching { nutritionEnvAdapter.fromJson(json) }.getOrNull()
+        }
+
+        val remoteMeals = remoteEnv?.mealLogs.orEmpty()
+        val remoteMetrics = remoteEnv?.dailyMetrics.orEmpty()
+        val remoteTombstones = remoteEnv?.deletedMealIds?.associate { it.id to it.deletedAtMillis }.orEmpty()
+
+        val merge = MisCosasSyncEngine.mergeNutrition(
+            localProfile = localProfile,
+            localMealLogs = localMeals,
+            localDailyMetrics = localMetrics,
+            localTombstones = localTombstones,
+            remoteProfile = remoteEnv?.profile,
+            remoteMealLogs = remoteMeals,
+            remoteDailyMetrics = remoteMetrics,
+            remoteTombstones = remoteTombstones
+        )
+
+        saveTombstones(KEY_NUTRITION_TOMBSTONES, merge.mergedTombstones)
+
+        if (merge.changedLocal) {
+            nutritionRepo.replaceAllFromSync(
+                profile = merge.mergedProfile,
+                mealLogs = merge.mergedMealLogs,
+                dailyMetrics = merge.mergedDailyMetrics
+            )
+        }
+
+        val shouldPush = forcePushLocal ||
+            remoteEnv == null ||
+            merge.shouldPushBack ||
+            merge.changedLocal
+
+        if (shouldPush) {
+            val syncId = UUID.randomUUID().toString()
+            trackSelfSyncId(syncId)
+            val outbound = NutritionCloudEnvelope(
+                version = 1,
+                updatedAt = System.currentTimeMillis(),
+                senderDeviceId = deviceId,
+                syncId = syncId,
+                profile = merge.mergedProfile.nutritionToDto(),
+                mealLogs = merge.mergedMealLogs.map { it.nutritionToDto() },
+                dailyMetrics = merge.mergedDailyMetrics.map { it.nutritionToDto() },
+                deletedMealIds = merge.mergedTombstones.map { (id, ts) ->
+                    NutritionDeletedMealEntry(id = id, deletedAtMillis = ts)
+                }
+            )
+            publishEncryptedEnvelope(
+                topicId = topicId,
+                keyBytes = keyBytes,
+                plaintextJson = nutritionEnvAdapter.toJson(outbound),
+                syncId = syncId,
+                senderDeviceId = deviceId,
+                title = "Nexus Nutrition E2EE"
+            )
+        }
+
+        return merge.changedLocal
+    }
+
+    private suspend fun syncExamsLocked(forcePushLocal: Boolean): Boolean {
+        val topicId = _syncState.value.examsTopicId
+        val keyBytes = activeKeyBytes
+        if (topicId.isBlank() || keyBytes == null) return false
+
+        examRepo.ensureSeededIfEmpty()
+        val localEntries = examRepo.getAllOnce()
+        val localTombstones = loadTombstones(KEY_EXAMS_TOMBSTONES)
+
+        val remoteEnv = fetchLatestEnvelope(topicId, keyBytes) { json ->
+            runCatching { examsEnvAdapter.fromJson(json) }.getOrNull()
+        }
+
+        val remoteEntries = remoteEnv?.entries.orEmpty()
+        val remoteTombstones = remoteEnv?.deletedIds?.associate { it.id to it.deletedAtMillis }.orEmpty()
+
+        val merge = MisCosasSyncEngine.mergeExams(
+            localEntries = localEntries,
+            localTombstones = localTombstones,
+            remoteEntries = remoteEntries,
+            remoteTombstones = remoteTombstones
+        )
+
+        saveTombstones(KEY_EXAMS_TOMBSTONES, merge.mergedTombstones)
+
+        if (merge.changedLocal) {
+            examRepo.replaceAllFromSync(merge.mergedEntries)
+        }
+
+        val shouldPush = forcePushLocal ||
+            remoteEnv == null ||
+            merge.shouldPushBack ||
+            merge.changedLocal
+
+        if (shouldPush) {
+            val syncId = UUID.randomUUID().toString()
+            trackSelfSyncId(syncId)
+            val outbound = ExamsCloudEnvelope(
+                version = 1,
+                updatedAt = System.currentTimeMillis(),
+                senderDeviceId = deviceId,
+                syncId = syncId,
+                entries = merge.mergedEntries.map { it.toBackupDto() },
+                deletedIds = merge.mergedTombstones.map { (id, ts) ->
+                    ExamsDeletedEntry(id = id, deletedAtMillis = ts)
+                }
+            )
+            publishEncryptedEnvelope(
+                topicId = topicId,
+                keyBytes = keyBytes,
+                plaintextJson = examsEnvAdapter.toJson(outbound),
+                syncId = syncId,
+                senderDeviceId = deviceId,
+                title = "Nexus Exams E2EE"
+            )
+        }
+
+        return merge.changedLocal
+    }
+
     private suspend fun syncNightLocked(forcePushLocal: Boolean): Boolean {
         val topicId = _syncState.value.nightTopicId
         val keyBytes = activeKeyBytes
@@ -608,6 +793,8 @@ class MisCosasCloudSyncManager private constructor(context: Context) {
         SyncModule.ENTRENO -> "Entreno enviado a la nube"
         SyncModule.NIGHT_PLANNER -> "Night Planner enviado a la nube"
         SyncModule.PROGRESO_FISICO -> "Progreso físico enviado a la nube"
+        SyncModule.NUTRICION -> "Nutrición enviada a la nube"
+        SyncModule.FECHAS -> "Fechas enviadas a la nube"
     }
 
     private fun restartLiveStreamLocked() {
@@ -615,7 +802,14 @@ class MisCosasCloudSyncManager private constructor(context: Context) {
         activeStreamCall?.cancel()
         val st = _syncState.value
         if (!st.isConnected) return
-        val topicsCsv = listOf(st.enfoqueTopicId, st.entrenoTopicId, st.nightTopicId, st.progressTopicId)
+        val topicsCsv = listOf(
+            st.enfoqueTopicId,
+            st.entrenoTopicId,
+            st.nightTopicId,
+            st.progressTopicId,
+            st.nutritionTopicId,
+            st.examsTopicId
+        )
             .filter { it.isNotBlank() }
             .joinToString(",") { URLEncoder.encode(it, "UTF-8") }
         if (topicsCsv.isBlank()) return
@@ -679,6 +873,8 @@ class MisCosasCloudSyncManager private constructor(context: Context) {
             st.entrenoTopicId -> SyncModule.ENTRENO
             st.nightTopicId -> SyncModule.NIGHT_PLANNER
             st.progressTopicId -> SyncModule.PROGRESO_FISICO
+            st.nutritionTopicId -> SyncModule.NUTRICION
+            st.examsTopicId -> SyncModule.FECHAS
             else -> null
         } ?: return
 
@@ -691,6 +887,8 @@ class MisCosasCloudSyncManager private constructor(context: Context) {
                 SyncModule.ENTRENO -> syncEntrenoLocked(forcePushLocal = false)
                 SyncModule.NIGHT_PLANNER -> syncNightLocked(forcePushLocal = false)
                 SyncModule.PROGRESO_FISICO -> syncProgressLocked(forcePushLocal = false)
+                SyncModule.NUTRICION -> syncNutritionLocked(forcePushLocal = false)
+                SyncModule.FECHAS -> syncExamsLocked(forcePushLocal = false)
             }
             if (changed) {
                 val label = when (targetModule) {
@@ -698,6 +896,8 @@ class MisCosasCloudSyncManager private constructor(context: Context) {
                     SyncModule.ENTRENO -> "Entreno actualizado desde otro dispositivo"
                     SyncModule.NIGHT_PLANNER -> "Night Planner actualizado desde otro dispositivo"
                     SyncModule.PROGRESO_FISICO -> "Progreso físico actualizado desde otro dispositivo"
+                    SyncModule.NUTRICION -> "Nutrición actualizada desde otro dispositivo"
+                    SyncModule.FECHAS -> "Fechas actualizadas desde otro dispositivo"
                 }
                 markSyncSuccess(label)
             }
@@ -810,11 +1010,15 @@ class MisCosasCloudSyncManager private constructor(context: Context) {
         private const val KEY_ENTRENO_TOPIC = "entreno_topic_id"
         private const val KEY_NIGHT_TOPIC = "night_topic_id"
         private const val KEY_PROGRESS_TOPIC = "progress_topic_id"
+        private const val KEY_NUTRITION_TOPIC = "nutrition_topic_id"
+        private const val KEY_EXAMS_TOPIC = "exams_topic_id"
         private const val KEY_DEVICE_ID = "device_id"
         private const val KEY_LAST_SYNC_MILLIS = "last_sync_millis"
         private const val KEY_WORKOUT_TOMBSTONES = "workout_tombstones_json"
         private const val KEY_NIGHT_TOMBSTONES = "night_tombstones_json"
         private const val KEY_PROGRESS_TOMBSTONES = "progress_tombstones_json"
+        private const val KEY_NUTRITION_TOMBSTONES = "nutrition_tombstones_json"
+        private const val KEY_EXAMS_TOMBSTONES = "exams_tombstones_json"
 
         @Volatile
         private var INSTANCE: MisCosasCloudSyncManager? = null

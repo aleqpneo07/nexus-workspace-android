@@ -72,9 +72,12 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.NavigationBar
@@ -100,6 +103,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -109,7 +113,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.quintero.nexus.core.design.ConflictWarningRed
+import dev.quintero.nexus.core.design.JetBrainsMonoFontFamily
 import dev.quintero.nexus.core.design.MinimalHairline
+import dev.quintero.nexus.core.design.NexusModuleTopBar
 import dev.quintero.nexus.core.design.NightBgDeep
 import dev.quintero.nexus.core.design.NightBgSurface
 import dev.quintero.nexus.core.design.NightBorderSubtle
@@ -197,6 +203,7 @@ fun WorkoutModuleScreen(
                 onBackToHub = onBackToHub,
                 onToggleRestTimer = viewModel::toggleRestTimerExpanded,
                 onToggleWakeLock = viewModel::toggleWakeLock,
+                onToggleAutoRest = viewModel::toggleAutoStartRest,
                 onStartRestSeconds = viewModel::startRestTimer,
                 onStopRestTimer = viewModel::stopRestTimer
             )
@@ -255,6 +262,7 @@ fun WorkoutModuleScreen(
                     onOpenTechnique = viewModel::openTechniqueSheet,
                     onWeightChange = viewModel::updateSetWeight,
                     onRepsChange = viewModel::updateSetReps,
+                    onApplyPrevious = viewModel::applyPreviousToSet,
                     onAddSet = viewModel::addSet,
                     onRemoveSet = viewModel::removeSet,
                     onNotesChange = viewModel::updateNotes,
@@ -448,6 +456,7 @@ private fun WorkoutTopHeader(
     onBackToHub: () -> Unit,
     onToggleRestTimer: () -> Unit,
     onToggleWakeLock: () -> Unit,
+    onToggleAutoRest: () -> Unit,
     onStartRestSeconds: (Int) -> Unit,
     onStopRestTimer: () -> Unit
 ) {
@@ -461,122 +470,75 @@ private fun WorkoutTopHeader(
         ),
         label = "scale"
     )
+    val timerActiveOrOpen = state.restTimerExpanded || state.restTimerActive
 
-    Surface(
-        color = NightBgSurface,
-        border = BorderStroke(1.dp, MinimalHairline),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .statusBarsPadding()
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+    NexusModuleTopBar(
+        title = "Entreno",
+        subtitle = DateTimeHelper.formatHumanDateEs(DateTimeHelper.todayIso()),
+        icon = Icons.Outlined.FitnessCenter,
+        accentColor = WorkoutTealSoft,
+        iconContainerColor = WorkoutTealSoft.copy(alpha = 0.14f),
+        onBackToHub = onBackToHub,
+        backTestTag = "workout_back_to_hub",
+        actions = {
+            Surface(
+                onClick = onToggleRestTimer,
+                shape = RoundedCornerShape(50),
+                color = if (timerActiveOrOpen) WorkoutBlueSoft.copy(alpha = 0.16f) else NightCardSurface,
+                border = BorderStroke(
+                    1.dp,
+                    if (state.restTimerPulse || state.restTimerActive) WorkoutBlueSoft else MinimalHairline
+                ),
+                modifier = Modifier.scale(pulseScale)
             ) {
                 Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Surface(
-                        onClick = onBackToHub,
-                        shape = CircleShape,
-                        color = NightCardSurface,
-                        border = BorderStroke(1.dp, MinimalHairline)
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Volver a Mis cosas",
-                            tint = TextStarlight,
-                            modifier = Modifier
-                                .padding(8.dp)
-                                .size(18.dp)
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Entreno",
-                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                            color = TextMoonlight,
-                            maxLines = 1
-                        )
-                        Text(
-                            text = DateTimeHelper.formatHumanDateEs(DateTimeHelper.todayIso()),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = TextMutedSlate,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    val timerActiveOrOpen = state.restTimerExpanded || state.restTimerActive
-                    Surface(
-                        onClick = onToggleRestTimer,
-                        shape = RoundedCornerShape(50),
-                        color = if (timerActiveOrOpen) WorkoutBlueSoft.copy(alpha = 0.16f) else NightCardSurface,
-                        border = BorderStroke(
-                            1.dp,
-                            if (state.restTimerPulse || state.restTimerActive) WorkoutBlueSoft else MinimalHairline
-                        ),
-                        modifier = Modifier.scale(pulseScale)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Timer,
-                                contentDescription = "Descanso",
-                                tint = if (timerActiveOrOpen) WorkoutBlueSoft else TextMutedSlate,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = if (state.restTimerActive) formatSecondsMmSs(state.restTimerRemainingSec) else "Descanso",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                color = if (timerActiveOrOpen) WorkoutBlueSoft else TextStarlight
-                            )
-                        }
-                    }
-
-                    Surface(
-                        onClick = onToggleWakeLock,
-                        shape = RoundedCornerShape(50),
-                        color = if (state.wakeLockEnabled) NocturnalAmber.copy(alpha = 0.16f) else NightCardSurface,
-                        border = BorderStroke(
-                            1.dp,
-                            if (state.wakeLockEnabled) NocturnalAmber.copy(alpha = 0.6f) else MinimalHairline
-                        )
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = if (state.wakeLockEnabled) Icons.Filled.Lightbulb else Icons.Outlined.Lightbulb,
-                                contentDescription = "Mantener pantalla",
-                                tint = if (state.wakeLockEnabled) NocturnalAmber else TextMutedSlate,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = if (state.wakeLockEnabled) "Activa" else "Pantalla",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                color = if (state.wakeLockEnabled) NocturnalAmber else TextStarlight
-                            )
-                        }
-                    }
+                    Icon(
+                        imageVector = Icons.Default.Timer,
+                        contentDescription = "Descanso",
+                        tint = if (timerActiveOrOpen) WorkoutBlueSoft else TextMutedSlate,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = if (state.restTimerActive) formatSecondsMmSs(state.restTimerRemainingSec) else "Descanso",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = if (timerActiveOrOpen) WorkoutBlueSoft else TextStarlight
+                    )
                 }
             }
 
+            Surface(
+                onClick = onToggleWakeLock,
+                shape = RoundedCornerShape(50),
+                color = if (state.wakeLockEnabled) NocturnalAmber.copy(alpha = 0.16f) else NightCardSurface,
+                border = BorderStroke(
+                    1.dp,
+                    if (state.wakeLockEnabled) NocturnalAmber.copy(alpha = 0.6f) else MinimalHairline
+                )
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = if (state.wakeLockEnabled) Icons.Filled.Lightbulb else Icons.Outlined.Lightbulb,
+                        contentDescription = "Mantener pantalla",
+                        tint = if (state.wakeLockEnabled) NocturnalAmber else TextMutedSlate,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = if (state.wakeLockEnabled) "Activa" else "Pantalla",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = if (state.wakeLockEnabled) NocturnalAmber else TextStarlight
+                    )
+                }
+            }
+        },
+        bottomBar = {
             AnimatedVisibility(visible = state.restTimerExpanded) {
                 Surface(
                     color = NightCardSurface,
@@ -593,7 +555,10 @@ private fun WorkoutTopHeader(
                         Column {
                             Text(
                                 text = formatSecondsMmSs(state.restTimerRemainingSec),
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    fontWeight = FontWeight.Bold
+                                ),
                                 color = WorkoutBlueSoft
                             )
                             Text(
@@ -602,11 +567,28 @@ private fun WorkoutTopHeader(
                                 color = TextMutedSlate
                             )
                         }
+                        Spacer(modifier = Modifier.width(8.dp))
                         Row(
                             modifier = Modifier.horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
+                            Surface(
+                                onClick = onToggleAutoRest,
+                                shape = RoundedCornerShape(50),
+                                color = if (state.autoStartRestOnSet) WorkoutTealSoft.copy(alpha = 0.16f) else NightBgSurface,
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (state.autoStartRestOnSet) WorkoutTealSoft.copy(alpha = 0.65f) else MinimalHairline
+                                )
+                            ) {
+                                Text(
+                                    text = if (state.autoStartRestOnSet) "Auto 2m ✓" else "Auto 2m",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = if (state.autoStartRestOnSet) WorkoutTealSoft else TextMutedSlate,
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+                                )
+                            }
                             listOf(60 to "60s", 90 to "90s", 120 to "2m", 150 to "2.5m", 180 to "3m").forEach { (sec, label) ->
                                 Surface(
                                     onClick = { onStartRestSeconds(sec) },
@@ -642,7 +624,7 @@ private fun WorkoutTopHeader(
                 }
             }
         }
-    }
+    )
 }
 
 @Composable
@@ -654,12 +636,15 @@ private fun WorkoutTrainTab(
     onOpenTechnique: (WorkoutExerciseTemplate) -> Unit,
     onWeightChange: (Int, Int, String) -> Unit,
     onRepsChange: (Int, Int, String) -> Unit,
+    onApplyPrevious: (Int, Int) -> Unit,
     onAddSet: (Int) -> Unit,
     onRemoveSet: (Int, Int) -> Unit,
     onNotesChange: (String) -> Unit,
     onSaveSession: () -> Unit,
     onRequestDiscard: () -> Unit
 ) {
+    var showBioNote by remember(state.selectedDayKey) { mutableStateOf(false) }
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
@@ -719,7 +704,7 @@ private fun WorkoutTrainTab(
             }
         }
 
-        // Session Info Bar
+        // Session Info Bar + Live Progress & Volume + Biomechanical Key
         item {
             Surface(
                 shape = RoundedCornerShape(16.dp),
@@ -727,93 +712,184 @@ private fun WorkoutTrainTab(
                 border = BorderStroke(1.dp, MinimalHairline),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = state.currentPlan.label,
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                            color = TextMoonlight
-                        )
-                        Text(
-                            text = state.currentPlan.subtitle,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = TextMutedSlate
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = (if (state.isDraftRecovered) WorkoutBlueSoft else WorkoutTealSoft).copy(alpha = 0.14f)
-                        ) {
-                            Text(
-                                text = state.draftStatusLabel,
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                color = if (state.isDraftRecovered) WorkoutBlueSoft else WorkoutTealSoft,
-                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                            )
-                        }
-                        if (!state.isSelectedDateToday) {
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = "Guardando en fecha: ${DateTimeHelper.formatShortDayMonthEs(state.sessionDateIso)}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = WorkoutBlueSoft
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.width(10.dp))
-
-                    Column(
-                        horizontalAlignment = Alignment.End,
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                Column(modifier = Modifier.padding(14.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Surface(
-                            onClick = onPickDate,
-                            shape = RoundedCornerShape(8.dp),
-                            color = if (state.isSelectedDateToday) NightBgSurface else WorkoutBlueSoft.copy(alpha = 0.14f),
-                            border = BorderStroke(
-                                1.dp,
-                                if (state.isSelectedDateToday) WorkoutBlueSoft.copy(alpha = 0.4f) else WorkoutBlueSoft
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = state.currentPlan.label,
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                color = TextMoonlight
                             )
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            Text(
+                                text = state.currentPlan.subtitle,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextMutedSlate
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = (if (state.isDraftRecovered) WorkoutBlueSoft else WorkoutTealSoft).copy(alpha = 0.14f)
                             ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.CalendarMonth,
-                                    contentDescription = "Cambiar fecha en calendario",
-                                    tint = WorkoutBlueSoft,
-                                    modifier = Modifier.size(15.dp)
-                                )
                                 Text(
-                                    text = DateTimeHelper.formatShortDayMonthEs(state.sessionDateIso),
-                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                    color = if (state.isSelectedDateToday) TextMoonlight else WorkoutBlueSoft
+                                    text = state.draftStatusLabel,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = if (state.isDraftRecovered) WorkoutBlueSoft else WorkoutTealSoft,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                )
+                            }
+                            if (!state.isSelectedDateToday) {
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = "Guardando en fecha: ${DateTimeHelper.formatShortDayMonthEs(state.sessionDateIso)}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = WorkoutBlueSoft
                                 )
                             }
                         }
+
+                        Spacer(modifier = Modifier.width(10.dp))
+
+                        Column(
+                            horizontalAlignment = Alignment.End,
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Surface(
+                                onClick = onPickDate,
+                                shape = RoundedCornerShape(8.dp),
+                                color = if (state.isSelectedDateToday) NightBgSurface else WorkoutBlueSoft.copy(alpha = 0.14f),
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (state.isSelectedDateToday) WorkoutBlueSoft.copy(alpha = 0.4f) else WorkoutBlueSoft
+                                )
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.CalendarMonth,
+                                        contentDescription = "Cambiar fecha en calendario",
+                                        tint = WorkoutBlueSoft,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                    Text(
+                                        text = DateTimeHelper.formatShortDayMonthEs(state.sessionDateIso),
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                        color = if (state.isSelectedDateToday) TextMoonlight else WorkoutBlueSoft
+                                    )
+                                }
+                            }
+                            Surface(
+                                onClick = onResetToToday,
+                                shape = RoundedCornerShape(8.dp),
+                                color = if (state.isSelectedDateToday) WorkoutTealSoft.copy(alpha = 0.15f) else NightBgSurface,
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (state.isSelectedDateToday) WorkoutTealSoft.copy(alpha = 0.5f) else MinimalHairline
+                                )
+                            ) {
+                                Text(
+                                    text = if (state.isSelectedDateToday) "✓ Hoy" else "Ir a Hoy",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = if (state.isSelectedDateToday) WorkoutTealSoft else TextMutedSlate,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+                    HorizontalDivider(color = MinimalHairline, thickness = 0.7.dp)
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    val totalSets = state.totalSetsCount.coerceAtLeast(1)
+                    val progress = (state.completedSetsCount.toFloat() / totalSets.toFloat()).coerceIn(0f, 1f)
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "Progreso: ${state.completedSetsCount}/${state.totalSetsCount} series",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontWeight = FontWeight.SemiBold
+                            ),
+                            color = TextStarlight
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            if (state.liveVolumeKg > 0) {
+                                Surface(
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = WorkoutTealSoft.copy(alpha = 0.14f)
+                                ) {
+                                    Text(
+                                        text = "${state.liveVolumeKg} kg movidos",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontFamily = JetBrainsMonoFontFamily,
+                                            fontWeight = FontWeight.Bold
+                                        ),
+                                        color = WorkoutTealSoft,
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
+                            if (state.currentPlan.biomechanicalNote.isNotBlank()) {
+                                Surface(
+                                    onClick = { showBioNote = !showBioNote },
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = NightBgSurface,
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (showBioNote) NocturnalAmber.copy(alpha = 0.5f) else MinimalHairline
+                                    )
+                                ) {
+                                    Text(
+                                        text = if (showBioNote) "Ocultar clave" else "Clave técnica",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = if (showBioNote) NocturnalAmber else TextMutedSlate,
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(6.dp))
+                    LinearProgressIndicator(
+                        progress = { progress },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(5.dp)
+                            .clip(RoundedCornerShape(3.dp)),
+                        color = WorkoutTealSoft,
+                        trackColor = NightBgSurface,
+                        strokeCap = StrokeCap.Round
+                    )
+
+                    AnimatedVisibility(visible = showBioNote && state.currentPlan.biomechanicalNote.isNotBlank()) {
                         Surface(
-                            onClick = onResetToToday,
-                            shape = RoundedCornerShape(8.dp),
-                            color = if (state.isSelectedDateToday) WorkoutTealSoft.copy(alpha = 0.15f) else NightBgSurface,
-                            border = BorderStroke(
-                                1.dp,
-                                if (state.isSelectedDateToday) WorkoutTealSoft.copy(alpha = 0.5f) else MinimalHairline
-                            )
+                            shape = RoundedCornerShape(10.dp),
+                            color = NightBgSurface,
+                            border = BorderStroke(1.dp, NocturnalAmber.copy(alpha = 0.35f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 10.dp)
                         ) {
                             Text(
-                                text = if (state.isSelectedDateToday) "✓ Hoy" else "Ir a Hoy",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                color = if (state.isSelectedDateToday) WorkoutTealSoft else TextMutedSlate,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                text = state.currentPlan.biomechanicalNote,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextStarlight,
+                                modifier = Modifier.padding(10.dp)
                             )
                         }
                     }
@@ -831,6 +907,7 @@ private fun WorkoutTrainTab(
                 onOpenTechnique = { onOpenTechnique(exercise.template) },
                 onWeightChange = { setIdx, v -> onWeightChange(exIdx, setIdx, v) },
                 onRepsChange = { setIdx, v -> onRepsChange(exIdx, setIdx, v) },
+                onApplyPrevious = { setIdx -> onApplyPrevious(exIdx, setIdx) },
                 onAddSet = { onAddSet(exIdx) },
                 onRemoveSet = { setIdx -> onRemoveSet(exIdx, setIdx) }
             )
@@ -924,14 +1001,21 @@ private fun WorkoutExerciseCard(
     onOpenTechnique: () -> Unit,
     onWeightChange: (Int, String) -> Unit,
     onRepsChange: (Int, String) -> Unit,
+    onApplyPrevious: (Int) -> Unit,
     onAddSet: () -> Unit,
     onRemoveSet: (Int) -> Unit
 ) {
     val tpl = exercise.template
+    val doneSets = exercise.sets.count { it.isCompleted }
+    val allSetsDone = exercise.sets.isNotEmpty() && doneSets == exercise.sets.size
+
     Surface(
         shape = RoundedCornerShape(16.dp),
         color = NightCardSurface,
-        border = BorderStroke(1.dp, MinimalHairline),
+        border = BorderStroke(
+            1.dp,
+            if (allSetsDone) WorkoutTealSoft.copy(alpha = 0.45f) else MinimalHairline
+        ),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
@@ -956,6 +1040,25 @@ private fun WorkoutExerciseCard(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = if (doneSets > 0) WorkoutTealSoft.copy(alpha = 0.14f) else NightBgSurface,
+                            border = BorderStroke(
+                                1.dp,
+                                if (doneSets > 0) WorkoutTealSoft.copy(alpha = 0.45f) else MinimalHairline
+                            )
+                        ) {
+                            Text(
+                                text = if (allSetsDone) "$doneSets/${exercise.sets.size} ✓" else "$doneSets/${exercise.sets.size} series",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                color = if (doneSets > 0) WorkoutTealSoft else TextMutedSlate,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                            )
+                        }
+
                         Surface(
                             onClick = onOpenTechnique,
                             shape = RoundedCornerShape(6.dp),
@@ -1066,6 +1169,7 @@ private fun WorkoutExerciseCard(
                     setUi = setUi,
                     onWeightChange = { onWeightChange(setIdx, it) },
                     onRepsChange = { onRepsChange(setIdx, it) },
+                    onApplyPrevious = { onApplyPrevious(setIdx) },
                     onRemove = { onRemoveSet(setIdx) }
                 )
             }
@@ -1108,6 +1212,7 @@ private fun WorkoutSetRow(
     setUi: WorkoutSetInputUi,
     onWeightChange: (String) -> Unit,
     onRepsChange: (String) -> Unit,
+    onApplyPrevious: () -> Unit,
     onRemove: () -> Unit
 ) {
     Column(
@@ -1191,6 +1296,21 @@ private fun WorkoutSetRow(
                     style = MaterialTheme.typography.labelSmall,
                     color = TextMutedSlate
                 )
+                if (!setUi.isCompleted && setUi.prevReps != null) {
+                    Surface(
+                        onClick = onApplyPrevious,
+                        shape = RoundedCornerShape(50),
+                        color = WorkoutBlueSoft.copy(alpha = 0.14f),
+                        border = BorderStroke(1.dp, WorkoutBlueSoft.copy(alpha = 0.45f))
+                    ) {
+                        Text(
+                            text = "⚡ = Ant",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = WorkoutBlueSoft,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 1.dp)
+                        )
+                    }
+                }
                 setUi.prBadge?.let { pr ->
                     Surface(
                         shape = RoundedCornerShape(50),
@@ -1258,9 +1378,20 @@ private fun WorkoutHistoryTab(
     onRequestDeleteSession: (String) -> Unit
 ) {
     var expandedSessionId by remember { mutableStateOf<String?>(null) }
+    var selectedDayFilter by remember { mutableStateOf<String?>(null) }
 
-    val groupedByMonth = remember(state.allSessions) {
-        state.allSessions.groupBy { it.dateIso.take(7) }
+    val filteredSessions = remember(state.allSessions, selectedDayFilter) {
+        if (selectedDayFilter == null) {
+            state.allSessions
+        } else {
+            state.allSessions.filter {
+                WorkoutRoutineCatalog.resolveCanonicalDayKey(it.dayKey) == selectedDayFilter
+            }
+        }
+    }
+
+    val groupedByMonth = remember(filteredSessions) {
+        filteredSessions.groupBy { it.dateIso.take(7) }
     }
 
     LazyColumn(
@@ -1291,7 +1422,41 @@ private fun WorkoutHistoryTab(
             }
         }
 
-        if (state.allSessions.isEmpty()) {
+        if (state.allSessions.isNotEmpty()) {
+            item {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    FilterChip(
+                        selected = selectedDayFilter == null,
+                        onClick = { selectedDayFilter = null },
+                        label = { Text("Todos (${state.allSessions.size})") },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = WorkoutTealSoft.copy(alpha = 0.16f),
+                            selectedLabelColor = WorkoutTealSoft
+                        )
+                    )
+                    WorkoutRoutineCatalog.DAY_KEYS.forEach { dayKey ->
+                        FilterChip(
+                            selected = selectedDayFilter == dayKey,
+                            onClick = {
+                                selectedDayFilter = if (selectedDayFilter == dayKey) null else dayKey
+                            },
+                            label = { Text(dayKey) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = WorkoutBlueSoft.copy(alpha = 0.16f),
+                                selectedLabelColor = WorkoutBlueSoft
+                            )
+                        )
+                    }
+                }
+            }
+        }
+
+        if (filteredSessions.isEmpty()) {
             item {
                 Surface(
                     shape = RoundedCornerShape(18.dp),
@@ -1313,12 +1478,16 @@ private fun WorkoutHistoryTab(
                             modifier = Modifier.size(36.dp)
                         )
                         Text(
-                            text = "Sin sesiones aún",
+                            text = if (selectedDayFilter == null) "Sin sesiones aún" else "Sin sesiones en $selectedDayFilter",
                             style = MaterialTheme.typography.titleMedium,
                             color = TextMoonlight
                         )
                         Text(
-                            text = "Registra tu primera sesión en la pestaña Entrenar o importa un backup JSON.",
+                            text = if (selectedDayFilter == null) {
+                                "Registra tu primera sesión en la pestaña Entrenar o importa un backup JSON."
+                            } else {
+                                "Prueba con otro día o selecciona Todos para ver el historial completo."
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = TextMutedSlate,
                             textAlign = TextAlign.Center
@@ -1339,6 +1508,7 @@ private fun WorkoutHistoryTab(
 
                 items(sessionsInMonth, key = { it.id }) { session ->
                     val isOpen = expandedSessionId == session.id
+                    val volLabel = if (session.totalVolumeKg > 0) " · ${session.totalVolumeKg} kg" else ""
                     Surface(
                         shape = RoundedCornerShape(16.dp),
                         color = NightCardSurface,
@@ -1363,7 +1533,7 @@ private fun WorkoutHistoryTab(
                                         color = TextMoonlight
                                     )
                                     Text(
-                                        text = "${session.dayLabel} · ${session.totalSets} series",
+                                        text = "${session.dayLabel} · ${session.totalSets} series$volLabel",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = TextMutedSlate
                                     )

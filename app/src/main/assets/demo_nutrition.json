@@ -1,0 +1,77 @@
+{
+  "version": 1,
+  "exportedAt": "",
+  "profile": {
+    "weightKg": 75.0,
+    "targetWeightKg": 75.0,
+    "heightCm": 175,
+    "ageYears": 25,
+    "activityLevel": "MODERATE",
+    "goalType": "MAINTAIN",
+    "dailyCalorieGoal": 2400,
+    "proteinGoalG": 158,
+    "carbsGoalG": 268,
+    "fatGoalG": 67,
+    "waterGoalMl": 2850,
+    "updatedAtMillis": 0
+  },
+  "mealLogs": [
+    {
+      "id": "demo-meal-breakfast-1",
+      "dateIso": "TODAY",
+      "mealType": "BREAKFAST",
+      "foodName": "Copos de Avena Suaves Integrales",
+      "brandOrSource": "Demo · EAN",
+      "servingGrams": 60,
+      "calories": 223,
+      "proteinG": 8,
+      "carbsG": 35,
+      "fatG": 4,
+      "barcode": "4008713700626",
+      "ingredientsSummary": "",
+      "nutriScore": "A",
+      "updatedAtMillis": 1000
+    },
+    {
+      "id": "demo-meal-breakfast-2",
+      "dateIso": "TODAY",
+      "mealType": "BREAKFAST",
+      "foodName": "Yogur Proteico Natural +Proteínas",
+      "brandOrSource": "Demo · EAN",
+      "servingGrams": 240,
+      "calories": 125,
+      "proteinG": 24,
+      "carbsG": 7,
+      "fatG": 0,
+      "barcode": "8480000105042",
+      "ingredientsSummary": "",
+      "nutriScore": "A",
+      "updatedAtMillis": 2000
+    },
+    {
+      "id": "demo-meal-lunch-1",
+      "dateIso": "TODAY",
+      "mealType": "LUNCH",
+      "foodName": "Pechuga de Pollo a la Plancha con Arroz Basmati",
+      "brandOrSource": "Demo · IA",
+      "servingGrams": 380,
+      "calories": 540,
+      "proteinG": 48,
+      "carbsG": 60,
+      "fatG": 10,
+      "barcode": "",
+      "ingredientsSummary": "Pechuga de pollo (180g), Arroz basmati (150g), Brócoli (50g)",
+      "nutriScore": "",
+      "updatedAtMillis": 3000
+    }
+  ],
+  "dailyMetrics": [
+    {
+      "dateIso": "TODAY",
+      "waterMl": 1500,
+      "loggedWeightKg": 75.0,
+      "notes": "Día equilibrado",
+      "updatedAtMillis": 3000
+    }
+  ]
+}

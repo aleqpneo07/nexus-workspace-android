@@ -7,6 +7,8 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import dev.quintero.nexus.core.util.DateTimeHelper
+import dev.quintero.nexus.feature.exams.ExamDao
+import dev.quintero.nexus.feature.exams.ExamDateEntity
 import dev.quintero.nexus.feature.focus.EnfoqueDao
 import dev.quintero.nexus.feature.focus.EnfoqueSubtaskEntity
 import dev.quintero.nexus.feature.focus.EnfoqueTaskEntity
@@ -34,9 +36,10 @@ import dev.quintero.nexus.feature.workout.WorkoutSessionEntity
         dev.quintero.nexus.feature.progress.BodyProgressProfileEntity::class,
         NutritionProfileEntity::class,
         NutritionMealLogEntity::class,
-        NutritionDailyMetricEntity::class
+        NutritionDailyMetricEntity::class,
+        ExamDateEntity::class
     ],
-    version = 5,
+    version = 6,
     exportSchema = false
 )
 abstract class NexusDatabase : RoomDatabase() {
@@ -46,6 +49,7 @@ abstract class NexusDatabase : RoomDatabase() {
     abstract fun enfoqueDao(): EnfoqueDao
     abstract fun bodyProgressDao(): dev.quintero.nexus.feature.progress.BodyProgressDao
     abstract fun nutritionDao(): NutritionDao
+    abstract fun examDao(): ExamDao
 
     companion object {
         @Volatile
@@ -229,6 +233,30 @@ abstract class NexusDatabase : RoomDatabase() {
             }
         }
 
+        internal val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `exam_dates` (
+                        `id` TEXT NOT NULL PRIMARY KEY,
+                        `title` TEXT NOT NULL,
+                        `subjectAbbr` TEXT NOT NULL,
+                        `category` TEXT NOT NULL,
+                        `examType` TEXT NOT NULL,
+                        `dateIso` TEXT NOT NULL,
+                        `timeHHmm` TEXT NOT NULL,
+                        `location` TEXT NOT NULL,
+                        `notes` TEXT NOT NULL,
+                        `stepsJson` TEXT NOT NULL,
+                        `isDone` INTEGER NOT NULL,
+                        `grade` TEXT NOT NULL,
+                        `updatedAtMillis` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
         fun getInstance(context: Context): NexusDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -236,7 +264,7 @@ abstract class NexusDatabase : RoomDatabase() {
                     NexusDatabase::class.java,
                     "nexus_workspace.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                     .build()
                 INSTANCE = instance
                 instance

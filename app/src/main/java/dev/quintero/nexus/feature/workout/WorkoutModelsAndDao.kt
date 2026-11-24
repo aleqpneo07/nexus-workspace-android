@@ -81,6 +81,15 @@ data class WorkoutSessionModel(
     val exercises: List<WorkoutLoggedExerciseDto>
 ) {
     val totalSets: Int get() = exercises.sumOf { it.sets.size }
+
+    val totalVolumeKg: Int
+        get() = exercises.sumOf { ex ->
+            ex.sets.sumOf { s ->
+                val w = s.weight ?: 0.0
+                val r = s.reps ?: 0
+                if (w > 0 && r > 0) kotlin.math.round(w * r).toInt() else 0
+            }
+        }
 }
 
 data class PreviousExerciseHistory(

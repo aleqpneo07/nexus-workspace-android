@@ -6,6 +6,8 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import dev.quintero.nexus.core.database.NexusDatabase
 import dev.quintero.nexus.core.util.DateTimeHelper
+import dev.quintero.nexus.sync.MisCosasCloudSyncManager
+import dev.quintero.nexus.sync.SyncModule
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -87,6 +89,7 @@ class NutritionViewModel(application: Application) : AndroidViewModel(applicatio
 
     private val db = NexusDatabase.getInstance(application)
     private val repository = NutritionRepository(application, db.nutritionDao())
+    private val syncManager = MisCosasCloudSyncManager.getInstance(application)
     private val openFoodFactsClient = OpenFoodFactsClient()
     private val plateAiAnalyzer = GeminiPlateAiAnalyzer()
 
@@ -97,6 +100,7 @@ class NutritionViewModel(application: Application) : AndroidViewModel(applicatio
 
     private val selectedDateFlow = MutableStateFlow(DateTimeHelper.todayIso())
     private val todayIsoFlow = MutableStateFlow(DateTimeHelper.todayIso())
+    private var lastScannedRawCode: String? = null
     private var toastJob: Job? = null
 
     init {
@@ -159,6 +163,9 @@ class NutritionViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun selectTab(tab: NutritionTab, targetMeal: MealType? = null) {
+        if (tab == NutritionTab.SCANNER) {
+            lastScannedRawCode = null
+        }
         _uiState.update {
             it.copy(
                 activeTab = tab,
@@ -237,6 +244,7 @@ class NutritionViewModel(application: Application) : AndroidViewModel(applicatio
             val res = repository.importBackupJson(rawJson)
             withContext(Dispatchers.Main) {
                 res.onSuccess { count ->
+                    syncManager.notifyLocalMutation(SyncModule.NUTRICION)
                     _uiState.update { it.copy(isBackupDialogOpen = false) }
                     showToast("Backup restaurado ($count registros)")
                 }.onFailure { err ->
@@ -279,6 +287,7 @@ class NutritionViewModel(application: Application) : AndroidViewModel(applicatio
         )
         viewModelScope.launch(Dispatchers.IO) {
             repository.saveMealLog(entry)
+            syncManager.notifyLocalMutation(SyncModule.NUTRICION)
             withContext(Dispatchers.Main) {
                 _uiState.update {
                     it.copy(
@@ -294,6 +303,7 @@ class NutritionViewModel(application: Application) : AndroidViewModel(applicatio
     fun deleteMealLog(id: String) {
         viewModelScope.launch(Dispatchers.IO) {
             repository.deleteMealLog(id)
+            syncManager.markNutritionMealDeleted(id)
             withContext(Dispatchers.Main) {
                 showToast("Alimento eliminado")
             }
@@ -311,6 +321,7 @@ class NutritionViewModel(application: Application) : AndroidViewModel(applicatio
         )
         viewModelScope.launch(Dispatchers.IO) {
             repository.saveDailyMetric(updated)
+            syncManager.notifyLocalMutation(SyncModule.NUTRICION)
         }
     }
 
@@ -324,6 +335,7 @@ class NutritionViewModel(application: Application) : AndroidViewModel(applicatio
         )
         viewModelScope.launch(Dispatchers.IO) {
             repository.saveDailyMetric(updatedMetric)
+            syncManager.notifyLocalMutation(SyncModule.NUTRICION)
             withContext(Dispatchers.Main) {
                 showToast("Peso del día registrado: ${String.format(Locale.US, "%.1f", clamped).replace('.', ',')} kg")
             }
@@ -350,6 +362,7 @@ class NutritionViewModel(application: Application) : AndroidViewModel(applicatio
         )
         viewModelScope.launch(Dispatchers.IO) {
             repository.saveProfile(calculated)
+            syncManager.notifyLocalMutation(SyncModule.NUTRICION)
             withContext(Dispatchers.Main) {
                 showToast("Metas actualizadas: ${calculated.dailyCalorieGoal} kcal/día (${goal.shortBadgeEs})")
             }
@@ -364,7 +377,8 @@ class NutritionViewModel(application: Application) : AndroidViewModel(applicatio
         }
         val curr = _uiState.value.scannerState
         if (curr is ScannerUiState.Loading) return
-        if (curr is ScannerUiState.ProductFound && curr.product.barcode == cleaned) return
+        if (cleaned == lastScannedRawCode && curr is ScannerUiState.ProductFound) return
+        lastScannedRawCode = cleaned
 
         viewModelScope.launch {
             _uiState.update {
@@ -427,10 +441,12 @@ class NutritionViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun selectProductFromSearch(product: ScannedProductInfo) {
+        lastScannedRawCode = product.barcode
         _uiState.update { it.copy(scannerState = ScannerUiState.ProductFound(product)) }
     }
 
     fun resetScannerState() {
+        lastScannedRawCode = null
         _uiState.update { it.copy(scannerState = ScannerUiState.Idle) }
     }
 

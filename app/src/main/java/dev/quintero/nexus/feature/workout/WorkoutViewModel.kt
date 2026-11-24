@@ -67,6 +67,8 @@ data class WorkoutUiState(
     val restTimerActive: Boolean = false,
     val restTimerRemainingSec: Int = 0,
     val restTimerPulse: Boolean = false,
+    val autoStartRestOnSet: Boolean = false,
+    val defaultAutoRestSec: Int = 120,
     val wakeLockEnabled: Boolean = false,
     val techniqueSheetExercise: WorkoutExerciseTemplate? = null,
     val toastMessage: String? = null,
@@ -80,6 +82,21 @@ data class WorkoutUiState(
 
     val currentPlan: WorkoutDayPlan
         get() = WorkoutRoutineCatalog.PLANS[selectedDayKey] ?: WorkoutRoutineCatalog.PLANS.getValue("Día 1")
+
+    val totalSetsCount: Int
+        get() = exercises.sumOf { it.sets.size }
+
+    val completedSetsCount: Int
+        get() = exercises.sumOf { ex -> ex.sets.count { it.isCompleted } }
+
+    val liveVolumeKg: Int
+        get() = exercises.sumOf { ex ->
+            ex.sets.sumOf { s ->
+                val w = s.weightText.replace(',', '.').toDoubleOrNull() ?: 0.0
+                val r = s.repsText.toIntOrNull() ?: 0
+                if (w > 0 && r > 0) kotlin.math.round(w * r).toInt() else 0
+            }
+        }
 
     val todayCompletedDays: Set<String>
         get() {
@@ -242,8 +259,48 @@ class WorkoutViewModel(application: Application) : AndroidViewModel(application)
         val wasDone = _uiState.value.exercises.getOrNull(exIdx)?.sets?.getOrNull(setIdx)?.isCompleted == true
         updateSet(exIdx, setIdx) { it.copy(repsText = sanitized) }
         val nowDone = (sanitized.toIntOrNull() ?: 0) > 0
-        if (!wasDone && nowDone && !_uiState.value.restTimerActive) {
-            triggerTimerPulseHint()
+        if (!wasDone && nowDone) {
+            val st = _uiState.value
+            if (st.autoStartRestOnSet) {
+                startRestTimer(st.defaultAutoRestSec)
+            } else if (!st.restTimerActive) {
+                triggerTimerPulseHint()
+            }
+        }
+    }
+
+    fun toggleAutoStartRest() {
+        val next = !_uiState.value.autoStartRestOnSet
+        _uiState.update { it.copy(autoStartRestOnSet = next) }
+        showToast(if (next) "Auto-descanso 2m activado al completar serie" else "Auto-descanso desactivado")
+    }
+
+    fun applyPreviousToSet(exIdx: Int, setIdx: Int) {
+        val targetSet = _uiState.value.exercises.getOrNull(exIdx)?.sets?.getOrNull(setIdx) ?: return
+        val prevW = targetSet.prevWeight
+        val prevR = targetSet.prevReps
+        if (prevW == null && prevR == null) return
+
+        val wasDone = targetSet.isCompleted
+        val resolvedWeight = if (targetSet.weightText.isBlank() && prevW != null) {
+            WorkoutRoutineCatalog.formatWeightCompact(prevW)
+        } else {
+            targetSet.weightText
+        }
+        val resolvedReps = prevR?.toString() ?: targetSet.repsText
+        updateSet(exIdx, setIdx) {
+            it.copy(
+                weightText = resolvedWeight,
+                repsText = resolvedReps
+            )
+        }
+        val st = _uiState.value
+        if (!wasDone && (prevR ?: 0) > 0) {
+            if (st.autoStartRestOnSet) {
+                startRestTimer(st.defaultAutoRestSec)
+            } else if (!st.restTimerActive) {
+                triggerTimerPulseHint()
+            }
         }
     }
 
