@@ -6,6 +6,8 @@ import dev.quintero.nexus.core.crypto.SyncCryptoManager
 import dev.quintero.nexus.core.database.NexusDatabase
 import dev.quintero.nexus.feature.exams.ExamRepository
 import dev.quintero.nexus.feature.exams.toBackupDto
+import dev.quintero.nexus.feature.finance.FinanceRepository
+import dev.quintero.nexus.feature.finance.toDto as financeToDto
 import dev.quintero.nexus.feature.focus.EnfoqueCloudAccount
 import dev.quintero.nexus.feature.focus.EnfoqueNtfySyncService
 import dev.quintero.nexus.feature.focus.EnfoqueRepository
@@ -13,6 +15,8 @@ import dev.quintero.nexus.feature.nutrition.NutritionRepository
 import dev.quintero.nexus.feature.nutrition.toDto as nutritionToDto
 import dev.quintero.nexus.feature.progress.BodyProgressRepository
 import dev.quintero.nexus.feature.progress.toDto
+import dev.quintero.nexus.feature.vault.VaultRepository
+import dev.quintero.nexus.feature.vault.toDto as vaultToDto
 import dev.quintero.nexus.sync.MisCosasSyncEngine.toCloudDto
 import dev.quintero.nexus.feature.workout.WorkoutRepository
 import com.squareup.moshi.Moshi
@@ -54,6 +58,8 @@ class MisCosasCloudSyncManager private constructor(context: Context) {
     private val progressRepo = BodyProgressRepository(appContext, db.bodyProgressDao())
     private val nutritionRepo = NutritionRepository(appContext, db.nutritionDao())
     private val examRepo = ExamRepository(appContext, db.examDao())
+    private val vaultRepo = VaultRepository(appContext, db.vaultDao())
+    private val financeRepo = FinanceRepository(appContext, db.financeDao())
 
     private val prefs: SharedPreferences =
         appContext.getSharedPreferences("nexus_cloud_prefs", Context.MODE_PRIVATE)
@@ -67,6 +73,8 @@ class MisCosasCloudSyncManager private constructor(context: Context) {
     private val progressEnvAdapter = moshi.adapter(BodyProgressCloudEnvelope::class.java)
     private val nutritionEnvAdapter = moshi.adapter(NutritionCloudEnvelope::class.java)
     private val examsEnvAdapter = moshi.adapter(ExamsCloudEnvelope::class.java)
+    private val vaultEnvAdapter = moshi.adapter(VaultCloudEnvelope::class.java)
+    private val financeEnvAdapter = moshi.adapter(FinanceCloudEnvelope::class.java)
     private val tombstoneMapType =
         Types.newParameterizedType(Map::class.java, String::class.java, Long::class.javaObjectType)
     private val tombstoneAdapter = moshi.adapter<Map<String, Long>>(tombstoneMapType)
@@ -136,6 +144,16 @@ class MisCosasCloudSyncManager private constructor(context: Context) {
                 prefs.edit().putString(KEY_EXAMS_TOPIC, derived).apply()
             }
         }
+        val vaultTopic = prefs.getString(KEY_VAULT_TOPIC, "").orEmpty().ifBlank {
+            MisCosasSyncEngine.deriveVaultTopic(id, keyB64).also { derived ->
+                prefs.edit().putString(KEY_VAULT_TOPIC, derived).apply()
+            }
+        }
+        val financeTopic = prefs.getString(KEY_FINANCE_TOPIC, "").orEmpty().ifBlank {
+            MisCosasSyncEngine.deriveFinanceTopic(id, keyB64).also { derived ->
+                prefs.edit().putString(KEY_FINANCE_TOPIC, derived).apply()
+            }
+        }
         activeKeyBytes = keyBytes
         return MisCosasSyncUiState(
             isConnected = true,
@@ -146,6 +164,8 @@ class MisCosasCloudSyncManager private constructor(context: Context) {
             progressTopicId = progressTopic,
             nutritionTopicId = nutritionTopic,
             examsTopicId = examsTopic,
+            vaultTopicId = vaultTopic,
+            financeTopicId = financeTopic,
             lastSyncAtMillis = lastSync
         )
     }
@@ -185,6 +205,8 @@ class MisCosasCloudSyncManager private constructor(context: Context) {
                 val progressTopic = MisCosasSyncEngine.deriveBodyProgressTopic(cleanId, keyB64)
                 val nutritionTopic = MisCosasSyncEngine.deriveNutritionTopic(cleanId, keyB64)
                 val examsTopic = MisCosasSyncEngine.deriveExamsTopic(cleanId, keyB64)
+                val vaultTopic = MisCosasSyncEngine.deriveVaultTopic(cleanId, keyB64)
+                val financeTopic = MisCosasSyncEngine.deriveFinanceTopic(cleanId, keyB64)
                 activeKeyBytes = keyBytes
                 prefs.edit()
                     .putString(KEY_IDENTIFIER, cleanId)
@@ -195,6 +217,8 @@ class MisCosasCloudSyncManager private constructor(context: Context) {
                     .putString(KEY_PROGRESS_TOPIC, progressTopic)
                     .putString(KEY_NUTRITION_TOPIC, nutritionTopic)
                     .putString(KEY_EXAMS_TOPIC, examsTopic)
+                    .putString(KEY_VAULT_TOPIC, vaultTopic)
+                    .putString(KEY_FINANCE_TOPIC, financeTopic)
                     .apply()
                 enfoqueRepo.connectCloudAccount(cleanId, cleanPass)
 
@@ -208,6 +232,8 @@ class MisCosasCloudSyncManager private constructor(context: Context) {
                         progressTopicId = progressTopic,
                         nutritionTopicId = nutritionTopic,
                         examsTopicId = examsTopic,
+                        vaultTopicId = vaultTopic,
+                        financeTopicId = financeTopic,
                         isSyncing = true,
                         lastSyncAtMillis = it.lastSyncAtMillis,
                         lastError = null
@@ -218,7 +244,7 @@ class MisCosasCloudSyncManager private constructor(context: Context) {
                 if (isAppInForeground) {
                     restartLiveStreamLocked()
                 }
-                "Nube E2EE conectada para $cleanId (6 módulos sincronizados)"
+                "Nube E2EE conectada para $cleanId (8 módulos sincronizados)"
             }.onSuccess { msg ->
                 scope.launch(Dispatchers.Main) {
                     onComplete?.invoke(Result.success(msg))
@@ -253,6 +279,8 @@ class MisCosasCloudSyncManager private constructor(context: Context) {
                 .remove(KEY_PROGRESS_TOPIC)
                 .remove(KEY_NUTRITION_TOPIC)
                 .remove(KEY_EXAMS_TOPIC)
+                .remove(KEY_VAULT_TOPIC)
+                .remove(KEY_FINANCE_TOPIC)
                 .remove(KEY_LAST_SYNC_MILLIS)
                 .apply()
             enfoqueRepo.disconnectCloudAccount()
@@ -352,6 +380,22 @@ class MisCosasCloudSyncManager private constructor(context: Context) {
         notifyLocalMutation(SyncModule.FECHAS)
     }
 
+    fun markVaultEntryDeleted(entryId: String) {
+        if (entryId.isBlank()) return
+        val map = loadTombstones(KEY_VAULT_TOMBSTONES).toMutableMap()
+        map[entryId] = System.currentTimeMillis()
+        saveTombstones(KEY_VAULT_TOMBSTONES, map)
+        notifyLocalMutation(SyncModule.BOVEDA)
+    }
+
+    fun markFinanceItemDeleted(itemId: String) {
+        if (itemId.isBlank()) return
+        val map = loadTombstones(KEY_FINANCE_TOMBSTONES).toMutableMap()
+        map[itemId] = System.currentTimeMillis()
+        saveTombstones(KEY_FINANCE_TOMBSTONES, map)
+        notifyLocalMutation(SyncModule.FINANZAS)
+    }
+
     fun notifyLocalMutation(module: SyncModule) {
         if (!_syncState.value.isConnected) return
         synchronized(mutationJobs) {
@@ -367,6 +411,8 @@ class MisCosasCloudSyncManager private constructor(context: Context) {
                             SyncModule.PROGRESO_FISICO -> syncProgressLocked(forcePushLocal = true)
                             SyncModule.NUTRICION -> syncNutritionLocked(forcePushLocal = true)
                             SyncModule.FECHAS -> syncExamsLocked(forcePushLocal = true)
+                            SyncModule.BOVEDA -> syncVaultLocked(forcePushLocal = true)
+                            SyncModule.FINANZAS -> syncFinanceLocked(forcePushLocal = true)
                             SyncModule.ENFOQUE -> {
                                 getCurrentEnfoqueAccount()?.let { acc ->
                                     enfoqueRepo.pushCloudSnapshot(acc)
@@ -408,6 +454,12 @@ class MisCosasCloudSyncManager private constructor(context: Context) {
 
             val examsUpdated = syncExamsLocked(forcePushLocal = false)
             if (examsUpdated) updates += "Fechas"
+
+            val vaultUpdated = syncVaultLocked(forcePushLocal = false)
+            if (vaultUpdated) updates += "Bóveda"
+
+            val financeUpdated = syncFinanceLocked(forcePushLocal = false)
+            if (financeUpdated) updates += "Finanzas"
 
             val summary = if (updates.isEmpty()) {
                 "Todo al día"
@@ -694,6 +746,140 @@ class MisCosasCloudSyncManager private constructor(context: Context) {
         return merge.changedLocal
     }
 
+    private suspend fun syncVaultLocked(forcePushLocal: Boolean): Boolean {
+        val topicId = _syncState.value.vaultTopicId
+        val keyBytes = activeKeyBytes
+        if (topicId.isBlank() || keyBytes == null) return false
+
+        vaultRepo.ensureSeededIfEmpty()
+        val localEntries = vaultRepo.getAllOnce()
+        val localTombstones = loadTombstones(KEY_VAULT_TOMBSTONES)
+
+        val remoteEnv = fetchLatestEnvelope(topicId, keyBytes) { json ->
+            runCatching { vaultEnvAdapter.fromJson(json) }.getOrNull()
+        }
+
+        val remoteEntries = remoteEnv?.entries.orEmpty()
+        val remoteTombstones = remoteEnv?.deletedIds?.associate { it.id to it.deletedAtMillis }.orEmpty()
+
+        val merge = MisCosasSyncEngine.mergeVault(
+            localEntries = localEntries,
+            localTombstones = localTombstones,
+            remoteEntries = remoteEntries,
+            remoteTombstones = remoteTombstones
+        )
+
+        saveTombstones(KEY_VAULT_TOMBSTONES, merge.mergedTombstones)
+
+        if (merge.changedLocal) {
+            vaultRepo.replaceAllFromSync(merge.mergedEntries)
+        }
+
+        val shouldPush = forcePushLocal ||
+            remoteEnv == null ||
+            merge.shouldPushBack ||
+            merge.changedLocal
+
+        if (shouldPush) {
+            val syncId = UUID.randomUUID().toString()
+            trackSelfSyncId(syncId)
+            val outbound = VaultCloudEnvelope(
+                version = 1,
+                updatedAt = System.currentTimeMillis(),
+                senderDeviceId = deviceId,
+                syncId = syncId,
+                entries = merge.mergedEntries.map { it.vaultToDto() },
+                deletedIds = merge.mergedTombstones.map { (id, ts) ->
+                    VaultDeletedEntry(id = id, deletedAtMillis = ts)
+                }
+            )
+            publishEncryptedEnvelope(
+                topicId = topicId,
+                keyBytes = keyBytes,
+                plaintextJson = vaultEnvAdapter.toJson(outbound),
+                syncId = syncId,
+                senderDeviceId = deviceId,
+                title = "Nexus Vault E2EE"
+            )
+        }
+
+        return merge.changedLocal
+    }
+
+    private suspend fun syncFinanceLocked(forcePushLocal: Boolean): Boolean {
+        val topicId = _syncState.value.financeTopicId
+        val keyBytes = activeKeyBytes
+        if (topicId.isBlank() || keyBytes == null) return false
+
+        financeRepo.ensureSeededIfEmpty()
+        val localProfile = financeRepo.getProfileOrDefault()
+        val localExpenses = financeRepo.getAllExpensesOnce()
+        val localSubscriptions = financeRepo.getAllSubscriptionsOnce()
+        val localTombstones = loadTombstones(KEY_FINANCE_TOMBSTONES)
+
+        val remoteEnv = fetchLatestEnvelope(topicId, keyBytes) { json ->
+            runCatching { financeEnvAdapter.fromJson(json) }.getOrNull()
+        }
+
+        val remoteProfile = remoteEnv?.profile
+        val remoteExpenses = remoteEnv?.expenses.orEmpty()
+        val remoteSubscriptions = remoteEnv?.subscriptions.orEmpty()
+        val remoteTombstones = remoteEnv?.deletedIds?.associate { it.id to it.deletedAtMillis }.orEmpty()
+
+        val merge = MisCosasSyncEngine.mergeFinance(
+            localProfile = localProfile,
+            localExpenses = localExpenses,
+            localSubscriptions = localSubscriptions,
+            localTombstones = localTombstones,
+            remoteProfile = remoteProfile,
+            remoteExpenses = remoteExpenses,
+            remoteSubscriptions = remoteSubscriptions,
+            remoteTombstones = remoteTombstones
+        )
+
+        saveTombstones(KEY_FINANCE_TOMBSTONES, merge.mergedTombstones)
+
+        if (merge.changedLocal) {
+            financeRepo.replaceAllFromSync(
+                profile = merge.mergedProfile,
+                expenses = merge.mergedExpenses,
+                subscriptions = merge.mergedSubscriptions
+            )
+        }
+
+        val shouldPush = forcePushLocal ||
+            remoteEnv == null ||
+            merge.shouldPushBack ||
+            merge.changedLocal
+
+        if (shouldPush) {
+            val syncId = UUID.randomUUID().toString()
+            trackSelfSyncId(syncId)
+            val outbound = FinanceCloudEnvelope(
+                version = 1,
+                updatedAt = System.currentTimeMillis(),
+                senderDeviceId = deviceId,
+                syncId = syncId,
+                profile = merge.mergedProfile.financeToDto(),
+                expenses = merge.mergedExpenses.map { it.financeToDto() },
+                subscriptions = merge.mergedSubscriptions.map { it.financeToDto() },
+                deletedIds = merge.mergedTombstones.map { (id, ts) ->
+                    FinanceDeletedEntry(id = id, deletedAtMillis = ts)
+                }
+            )
+            publishEncryptedEnvelope(
+                topicId = topicId,
+                keyBytes = keyBytes,
+                plaintextJson = financeEnvAdapter.toJson(outbound),
+                syncId = syncId,
+                senderDeviceId = deviceId,
+                title = "Nexus Finance E2EE"
+            )
+        }
+
+        return merge.changedLocal
+    }
+
     private suspend fun syncNightLocked(forcePushLocal: Boolean): Boolean {
         val topicId = _syncState.value.nightTopicId
         val keyBytes = activeKeyBytes
@@ -795,6 +981,8 @@ class MisCosasCloudSyncManager private constructor(context: Context) {
         SyncModule.PROGRESO_FISICO -> "Progreso físico enviado a la nube"
         SyncModule.NUTRICION -> "Nutrición enviada a la nube"
         SyncModule.FECHAS -> "Fechas enviadas a la nube"
+        SyncModule.BOVEDA -> "Bóveda enviada a la nube"
+        SyncModule.FINANZAS -> "Gastos y suscripciones enviados a la nube"
     }
 
     private fun restartLiveStreamLocked() {
@@ -808,7 +996,9 @@ class MisCosasCloudSyncManager private constructor(context: Context) {
             st.nightTopicId,
             st.progressTopicId,
             st.nutritionTopicId,
-            st.examsTopicId
+            st.examsTopicId,
+            st.vaultTopicId,
+            st.financeTopicId
         )
             .filter { it.isNotBlank() }
             .joinToString(",") { URLEncoder.encode(it, "UTF-8") }
@@ -875,6 +1065,8 @@ class MisCosasCloudSyncManager private constructor(context: Context) {
             st.progressTopicId -> SyncModule.PROGRESO_FISICO
             st.nutritionTopicId -> SyncModule.NUTRICION
             st.examsTopicId -> SyncModule.FECHAS
+            st.vaultTopicId -> SyncModule.BOVEDA
+            st.financeTopicId -> SyncModule.FINANZAS
             else -> null
         } ?: return
 
@@ -889,6 +1081,8 @@ class MisCosasCloudSyncManager private constructor(context: Context) {
                 SyncModule.PROGRESO_FISICO -> syncProgressLocked(forcePushLocal = false)
                 SyncModule.NUTRICION -> syncNutritionLocked(forcePushLocal = false)
                 SyncModule.FECHAS -> syncExamsLocked(forcePushLocal = false)
+                SyncModule.BOVEDA -> syncVaultLocked(forcePushLocal = false)
+                SyncModule.FINANZAS -> syncFinanceLocked(forcePushLocal = false)
             }
             if (changed) {
                 val label = when (targetModule) {
@@ -898,6 +1092,8 @@ class MisCosasCloudSyncManager private constructor(context: Context) {
                     SyncModule.PROGRESO_FISICO -> "Progreso físico actualizado desde otro dispositivo"
                     SyncModule.NUTRICION -> "Nutrición actualizada desde otro dispositivo"
                     SyncModule.FECHAS -> "Fechas actualizadas desde otro dispositivo"
+                    SyncModule.BOVEDA -> "Bóveda actualizada desde otro dispositivo"
+                    SyncModule.FINANZAS -> "Gastos y suscripciones actualizados desde otro dispositivo"
                 }
                 markSyncSuccess(label)
             }
@@ -1012,6 +1208,8 @@ class MisCosasCloudSyncManager private constructor(context: Context) {
         private const val KEY_PROGRESS_TOPIC = "progress_topic_id"
         private const val KEY_NUTRITION_TOPIC = "nutrition_topic_id"
         private const val KEY_EXAMS_TOPIC = "exams_topic_id"
+        private const val KEY_VAULT_TOPIC = "vault_topic_id"
+        private const val KEY_FINANCE_TOPIC = "finance_topic_id"
         private const val KEY_DEVICE_ID = "device_id"
         private const val KEY_LAST_SYNC_MILLIS = "last_sync_millis"
         private const val KEY_WORKOUT_TOMBSTONES = "workout_tombstones_json"
@@ -1019,6 +1217,8 @@ class MisCosasCloudSyncManager private constructor(context: Context) {
         private const val KEY_PROGRESS_TOMBSTONES = "progress_tombstones_json"
         private const val KEY_NUTRITION_TOMBSTONES = "nutrition_tombstones_json"
         private const val KEY_EXAMS_TOMBSTONES = "exams_tombstones_json"
+        private const val KEY_VAULT_TOMBSTONES = "vault_tombstones_json"
+        private const val KEY_FINANCE_TOMBSTONES = "finance_tombstones_json"
 
         @Volatile
         private var INSTANCE: MisCosasCloudSyncManager? = null

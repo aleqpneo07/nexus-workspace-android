@@ -26,6 +26,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.CloudDone
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.DonutLarge
@@ -34,6 +35,7 @@ import androidx.compose.material.icons.outlined.FitnessCenter
 import androidx.compose.material.icons.outlined.MonitorWeight
 import androidx.compose.material.icons.outlined.Restaurant
 import androidx.compose.material.icons.outlined.School
+import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.TaskAlt
 import androidx.compose.material3.AlertDialog
@@ -78,6 +80,8 @@ import dev.quintero.nexus.core.design.EnfoqueCoralContainer
 import dev.quintero.nexus.core.design.EnfoqueCoralSoft
 import dev.quintero.nexus.core.design.ExamLimeContainer
 import dev.quintero.nexus.core.design.ExamLimeSoft
+import dev.quintero.nexus.core.design.FinanceEmeraldContainer
+import dev.quintero.nexus.core.design.FinanceEmeraldSoft
 import dev.quintero.nexus.core.design.JetBrainsMonoFontFamily
 import dev.quintero.nexus.core.design.MinimalHairline
 import dev.quintero.nexus.core.design.MoonlightCyan
@@ -93,10 +97,14 @@ import dev.quintero.nexus.core.design.SyncSuccessGreen
 import dev.quintero.nexus.core.design.TextMoonlight
 import dev.quintero.nexus.core.design.TextMutedSlate
 import dev.quintero.nexus.core.design.TextStarlight
+import dev.quintero.nexus.core.design.VaultVioletContainer
+import dev.quintero.nexus.core.design.VaultVioletSoft
 import dev.quintero.nexus.core.design.WorkoutTealSoft
 import dev.quintero.nexus.core.util.DateTimeHelper
 import dev.quintero.nexus.feature.exams.ExamUrgencyTier
 import dev.quintero.nexus.feature.exams.ExamsUiState
+import dev.quintero.nexus.feature.finance.FinanceDomainHelper
+import dev.quintero.nexus.feature.finance.FinanceUiState
 import dev.quintero.nexus.feature.focus.EnfoqueUiState
 import dev.quintero.nexus.feature.nutrition.NutritionUiState
 import dev.quintero.nexus.feature.planner.NightPlannerUiState
@@ -106,6 +114,7 @@ import dev.quintero.nexus.feature.schedule.LiveStatusKind
 import dev.quintero.nexus.feature.schedule.UniSubject
 import dev.quintero.nexus.feature.schedule.UniversityScheduleRepository
 import dev.quintero.nexus.feature.schedule.UniversityScheduleScreen
+import dev.quintero.nexus.feature.vault.VaultUiState
 import dev.quintero.nexus.feature.workout.WorkoutUiState
 import dev.quintero.nexus.sync.MisCosasSyncUiState
 import kotlin.math.abs
@@ -118,7 +127,9 @@ enum class MisCosasModule {
     ENFOQUE,
     PROGRESO_FISICO,
     NUTRICION,
-    FECHAS
+    FECHAS,
+    BOVEDA,
+    FINANZAS
 }
 
 private data class HubModuleCardSpec(
@@ -235,7 +246,9 @@ fun MisCosasHubScreen(
     onDisconnectCloud: () -> Unit = {},
     bodyProgressUiState: BodyProgressUiState = BodyProgressUiState(),
     nutritionUiState: NutritionUiState = NutritionUiState(),
-    examsUiState: ExamsUiState = ExamsUiState()
+    examsUiState: ExamsUiState = ExamsUiState(),
+    vaultUiState: VaultUiState = VaultUiState(),
+    financeUiState: FinanceUiState = FinanceUiState()
 ) {
     val todayHuman = DateTimeHelper.formatFullDayShortEs(DateTimeHelper.todayIso())
     val uniLive = remember { UniversityScheduleRepository.resolveLiveStatus() }
@@ -380,6 +393,42 @@ fun MisCosasHubScreen(
         )
     )
 
+    val financeCurrency = financeUiState.profile.currencySymbol
+    val financeCommittedText = FinanceDomainHelper.formatEuros(financeUiState.totalCommittedMonthEuros, financeCurrency)
+    val financeAvailText = FinanceDomainHelper.formatEuros(financeUiState.remainingBudgetEuros, financeCurrency)
+    val financeSubtitle = "$financeCommittedText comprometido · ${financeUiState.activeSubscriptionsCount} cuotas fijas"
+    val financeBadge = if (financeUiState.remainingBudgetEuros >= 0) "$financeAvailText LIBRES" else "EXCEDIDO"
+
+    val vaultSubtitle = if (vaultUiState.totalCount > 0) {
+        "${vaultUiState.commandsCount} comandos/SSH · ${vaultUiState.secretsCount} secretos protegidos"
+    } else {
+        "Comandos SO/Lab, conexiones SSH, enlaces y tokens E2EE"
+    }
+    val vaultBadge = if (vaultUiState.pinnedCount > 0) "${vaultUiState.pinnedCount} FIJADOS" else "${vaultUiState.totalCount} ITEMS"
+
+    val utilityGroupCards = listOf(
+        HubModuleCardSpec(
+            module = MisCosasModule.FINANZAS,
+            title = "Gastos y suscripciones",
+            subtitle = financeSubtitle,
+            metaBadge = financeBadge,
+            icon = Icons.Outlined.AccountBalanceWallet,
+            accentColor = FinanceEmeraldSoft,
+            bubbleColor = FinanceEmeraldContainer,
+            testTag = "hub_card_finanzas"
+        ),
+        HubModuleCardSpec(
+            module = MisCosasModule.BOVEDA,
+            title = "Bóveda rápida",
+            subtitle = vaultSubtitle,
+            metaBadge = vaultBadge,
+            icon = Icons.Outlined.Shield,
+            accentColor = VaultVioletSoft,
+            bubbleColor = VaultVioletContainer,
+            testTag = "hub_card_boveda"
+        )
+    )
+
     Surface(
         color = NightBgDeep,
         modifier = Modifier.fillMaxSize()
@@ -436,14 +485,35 @@ fun MisCosasHubScreen(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "NEXUS WORKSPACE",
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        letterSpacing = 1.4.sp,
-                                        fontWeight = FontWeight.SemiBold
-                                    ),
-                                    color = MoonlightCyan
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(
+                                        text = "NEXUS WORKSPACE",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            letterSpacing = 1.4.sp,
+                                            fontWeight = FontWeight.SemiBold
+                                        ),
+                                        color = MoonlightCyan
+                                    )
+                                    Surface(
+                                        shape = RoundedCornerShape(50),
+                                        color = VaultVioletContainer,
+                                        border = BorderStroke(1.dp, VaultVioletSoft.copy(alpha = 0.4f))
+                                    ) {
+                                        Text(
+                                            text = "v3.0",
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontFamily = JetBrainsMonoFontFamily,
+                                                fontSize = 9.5.sp,
+                                                fontWeight = FontWeight.Bold
+                                            ),
+                                            color = VaultVioletSoft,
+                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 1.5.dp)
+                                        )
+                                    }
+                                }
                                 Spacer(modifier = Modifier.height(2.dp))
                                 Text(
                                     text = "Mis cosas",
@@ -454,7 +524,7 @@ fun MisCosasHubScreen(
                                     color = TextMoonlight
                                 )
                                 Text(
-                                    text = "7 módulos integrados · Offline-first · E2EE",
+                                    text = "9 módulos integrados · Offline-first · E2EE",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = TextMutedSlate
                                 )
@@ -498,46 +568,37 @@ fun MisCosasHubScreen(
                         else -> TextMutedSlate
                     }
 
+                    val financeStatColor = when {
+                        financeUiState.remainingBudgetEuros < 0 -> ConflictWarningRed
+                        financeUiState.budgetUsedPercent >= 80 -> NocturnalAmber
+                        else -> FinanceEmeraldSoft
+                    }
+
                     val tiles = listOf(
                         Triple("CLASE", classStat, NocturnalAmber) to Pair(uniLive.subText, MisCosasModule.MI_HORARIO),
                         Triple("FECHAS", examStat, examStatColor) to Pair(examSub, MisCosasModule.FECHAS),
                         Triple("TAREAS HOY", "${nightUiState.todayPendingCount} pend.", ElectricIndigoBright) to Pair("${enfoqueUiState.priorityTodayTasks.size} foco", MisCosasModule.NIGHT_PLANNER),
-                        Triple("ENERGÍA", "$consumedKcal", MoonlightCyan) to Pair("/ $goalKcal kcal", MisCosasModule.NUTRICION)
+                        Triple("ENERGÍA", "$consumedKcal", MoonlightCyan) to Pair("/ $goalKcal kcal", MisCosasModule.NUTRICION),
+                        Triple("DISPONIBLE", "${financeUiState.remainingBudgetEuros.toInt()} $financeCurrency", financeStatColor) to Pair("${financeUiState.budgetUsedPercent}% del mes", MisCosasModule.FINANZAS),
+                        Triple("BÓVEDA E2EE", "${vaultUiState.totalCount} items", VaultVioletSoft) to Pair("${vaultUiState.commandsCount} cmd/SSH", MisCosasModule.BOVEDA)
                     )
 
-                    if (use4ColSummary) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            tiles.forEach { (top, bottom) ->
-                                HubBentoTile(
-                                    label = top.first,
-                                    value = top.second,
-                                    accentColor = top.third,
-                                    sub = bottom.first,
-                                    onClick = { onOpenModule(bottom.second) },
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-                        }
-                    } else {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            tiles.chunked(2).forEach { rowTiles ->
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    rowTiles.forEach { (top, bottom) ->
-                                        HubBentoTile(
-                                            label = top.first,
-                                            value = top.second,
-                                            accentColor = top.third,
-                                            sub = bottom.first,
-                                            onClick = { onOpenModule(bottom.second) },
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                    }
+                    val columnsCount = if (use4ColSummary) 3 else 2
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        tiles.chunked(columnsCount).forEach { rowTiles ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                rowTiles.forEach { (top, bottom) ->
+                                    HubBentoTile(
+                                        label = top.first,
+                                        value = top.second,
+                                        accentColor = top.third,
+                                        sub = bottom.first,
+                                        onClick = { onOpenModule(bottom.second) },
+                                        modifier = Modifier.weight(1f)
+                                    )
                                 }
                             }
                         }
@@ -571,6 +632,22 @@ fun MisCosasHubScreen(
                 item(key = "grid_health") {
                     HubModuleGroupGrid(
                         cards = healthGroupCards,
+                        twoColumns = isWide,
+                        onOpenModule = onOpenModule
+                    )
+                }
+
+                // Section 3: Control personal y utilidades E2EE
+                item(key = "sec_utilities") {
+                    NexusSectionHeader(
+                        title = "Control personal y utilidades",
+                        trailingText = "${utilityGroupCards.size} módulos"
+                    )
+                }
+
+                item(key = "grid_utilities") {
+                    HubModuleGroupGrid(
+                        cards = utilityGroupCards,
                         twoColumns = isWide,
                         onOpenModule = onOpenModule
                     )
@@ -745,7 +822,7 @@ private fun MisCosasCloudSyncDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = "Introduce el mismo Usuario y PIN en tu móvil y en tu tablet para sincronizar Entreno, Night Planner, Enfoque, Progreso físico, Nutrición y Fechas con cifrado de extremo a extremo (AES-256-GCM).",
+                    text = "Introduce el mismo Usuario y PIN en tu móvil y en tu tablet para sincronizar Entreno, Night Planner, Enfoque, Progreso físico, Nutrición, Fechas, Bóveda y Gastos con cifrado de extremo a extremo (AES-256-GCM).",
                     style = MaterialTheme.typography.bodySmall,
                     color = TextMutedSlate
                 )

@@ -1,0 +1,60 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "id": "demo-vault-ssh-lab",
+      "title": "Túnel SSH Servidor Laboratorio",
+      "category": "SSH_LAB",
+      "subjectTag": "LAB",
+      "payload": "ssh -L 8080:localhost:8080 usuario@lab-server.universidad.es -p 2222",
+      "secondaryValue": "lab-server.universidad.es:2222",
+      "notes": "Redirige el puerto 8080 remoto a localhost para pruebas web y depuración.",
+      "isSecret": false,
+      "isPinned": true
+    },
+    {
+      "id": "demo-vault-linux-proc",
+      "title": "Inspección de Procesos, Semáforos y Memoria IPC",
+      "category": "COMMAND",
+      "subjectTag": "SO",
+      "payload": "ipcs -a && ps -eo pid,ppid,stat,comm,%mem,%cpu --sort=-%cpu | head -n 15",
+      "secondaryValue": "Bash / POSIX IPC",
+      "notes": "Lista colas de mensajes, memoria compartida y semáforos activos junto al top de procesos.",
+      "isSecret": false,
+      "isPinned": true
+    },
+    {
+      "id": "demo-vault-gdb-debug",
+      "title": "Depuración C / POSIX Threads con GDB y Valgrind",
+      "category": "COMMAND",
+      "subjectTag": "SO",
+      "payload": "valgrind --leak-check=full --show-leak-kinds=all --track-origins=yes ./binario_practica",
+      "secondaryValue": "gcc -Wall -Wextra -g -pthread",
+      "notes": "Verifica fugas de memoria y accesos fuera de rango antes de entregar la práctica.",
+      "isSecret": false,
+      "isPinned": false
+    },
+    {
+      "id": "demo-vault-api-token",
+      "title": "Token API Entorno de Pruebas",
+      "category": "CREDENTIAL",
+      "subjectTag": "API",
+      "payload": "nx_live_demo_98a7f6c5b4e3d2a100ff",
+      "secondaryValue": "Bearer Authorization Header",
+      "notes": "Clave de ejemplo protegida con máscara visual y copia rápida al portapapeles.",
+      "isSecret": true,
+      "isPinned": false
+    },
+    {
+      "id": "demo-vault-campus-link",
+      "title": "Repositorio y Documentación Técnica",
+      "category": "LINK",
+      "subjectTag": "UNI",
+      "payload": "https://developer.android.com/jetpack/compose/documentation",
+      "secondaryValue": "Portal Oficial",
+      "notes": "Acceso directo a guías de arquitectura y referencias.",
+      "isSecret": false,
+      "isPinned": false
+    }
+  ]
+}

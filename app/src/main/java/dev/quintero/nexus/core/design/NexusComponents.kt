@@ -243,3 +243,95 @@ fun NexusAccentCard(
         }
     }
 }
+
+/**
+ * Compact KPI tile used in module top Bento summary strips with aligned mono value and icon badge.
+ */
+@Composable
+fun NexusKpiTile(
+    label: String,
+    value: String,
+    subtitle: String,
+    accentColor: Color,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+    onClick: (() -> Unit)? = null
+) {
+    val border = BorderStroke(
+        width = 1.dp,
+        brush = Brush.linearGradient(
+            listOf(accentColor.copy(alpha = 0.28f), MinimalHairline)
+        )
+    )
+    val content: @Composable () -> Unit = {
+        Column(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 11.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = label.uppercase(),
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 9.5.sp,
+                        letterSpacing = 0.8.sp,
+                        fontWeight = FontWeight.SemiBold
+                    ),
+                    color = TextMutedSlate,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                if (icon != null) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = accentColor.copy(alpha = 0.85f),
+                        modifier = Modifier.size(13.dp)
+                    )
+                }
+            }
+            Text(
+                text = value,
+                style = MaterialTheme.typography.titleMedium.copy(
+                    fontFamily = JetBrainsMonoFontFamily,
+                    fontWeight = FontWeight.Bold
+                ),
+                color = accentColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.labelSmall,
+                color = TextStarlight.copy(alpha = 0.82f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+
+    if (onClick != null) {
+        Surface(
+            onClick = onClick,
+            shape = RoundedCornerShape(16.dp),
+            color = NightSubtleElevated,
+            border = border,
+            modifier = modifier
+        ) {
+            content()
+        }
+    } else {
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = NightSubtleElevated,
+            border = border,
+            modifier = modifier
+        ) {
+            content()
+        }
+    }
+}

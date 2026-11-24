@@ -3,6 +3,13 @@ package dev.quintero.nexus.sync
 import dev.quintero.nexus.feature.exams.ExamDateBackupDto
 import dev.quintero.nexus.feature.exams.ExamDateEntity
 import dev.quintero.nexus.feature.exams.toEntity as examToEntity
+import dev.quintero.nexus.feature.finance.FinanceExpenseDto
+import dev.quintero.nexus.feature.finance.FinanceExpenseEntity
+import dev.quintero.nexus.feature.finance.FinanceProfileDto
+import dev.quintero.nexus.feature.finance.FinanceProfileEntity
+import dev.quintero.nexus.feature.finance.FinanceSubscriptionDto
+import dev.quintero.nexus.feature.finance.FinanceSubscriptionEntity
+import dev.quintero.nexus.feature.finance.toEntity as financeToEntity
 import dev.quintero.nexus.feature.nutrition.NutritionDailyMetricDto
 import dev.quintero.nexus.feature.nutrition.NutritionDailyMetricEntity
 import dev.quintero.nexus.feature.nutrition.NutritionMealLogDto
@@ -16,6 +23,9 @@ import dev.quintero.nexus.feature.progress.BodyProgressEntryEntity
 import dev.quintero.nexus.feature.progress.BodyProgressProfileDto
 import dev.quintero.nexus.feature.progress.BodyProgressProfileEntity
 import dev.quintero.nexus.feature.progress.toEntity
+import dev.quintero.nexus.feature.vault.VaultEntryEntity
+import dev.quintero.nexus.feature.vault.VaultEntrySeedDto
+import dev.quintero.nexus.feature.vault.toEntity as vaultToEntity
 import dev.quintero.nexus.feature.workout.WorkoutLoggedExerciseDto
 import dev.quintero.nexus.feature.workout.WorkoutSessionModel
 import com.squareup.moshi.Json
@@ -28,7 +38,9 @@ enum class SyncModule {
     NIGHT_PLANNER,
     PROGRESO_FISICO,
     NUTRICION,
-    FECHAS
+    FECHAS,
+    BOVEDA,
+    FINANZAS
 }
 
 data class MisCosasSyncUiState(
@@ -40,6 +52,8 @@ data class MisCosasSyncUiState(
     val progressTopicId: String = "",
     val nutritionTopicId: String = "",
     val examsTopicId: String = "",
+    val vaultTopicId: String = "",
+    val financeTopicId: String = "",
     val isSyncing: Boolean = false,
     val isLiveConnected: Boolean = false,
     val lastSyncAtMillis: Long? = null,
@@ -186,6 +200,52 @@ data class ExamsMergeResult(
     val shouldPushBack: Boolean
 )
 
+data class VaultDeletedEntry(
+    @Json(name = "id") val id: String,
+    @Json(name = "deletedAt") val deletedAtMillis: Long = 0L
+)
+
+data class VaultCloudEnvelope(
+    @Json(name = "version") val version: Int = 1,
+    @Json(name = "updatedAt") val updatedAt: Long = 0L,
+    @Json(name = "senderDeviceId") val senderDeviceId: String = "",
+    @Json(name = "syncId") val syncId: String = "",
+    @Json(name = "entries") val entries: List<VaultEntrySeedDto> = emptyList(),
+    @Json(name = "deletedIds") val deletedIds: List<VaultDeletedEntry> = emptyList()
+)
+
+data class VaultMergeResult(
+    val mergedEntries: List<VaultEntryEntity>,
+    val mergedTombstones: Map<String, Long>,
+    val changedLocal: Boolean,
+    val shouldPushBack: Boolean
+)
+
+data class FinanceDeletedEntry(
+    @Json(name = "id") val id: String,
+    @Json(name = "deletedAt") val deletedAtMillis: Long = 0L
+)
+
+data class FinanceCloudEnvelope(
+    @Json(name = "version") val version: Int = 1,
+    @Json(name = "updatedAt") val updatedAt: Long = 0L,
+    @Json(name = "senderDeviceId") val senderDeviceId: String = "",
+    @Json(name = "syncId") val syncId: String = "",
+    @Json(name = "profile") val profile: FinanceProfileDto = FinanceProfileDto(),
+    @Json(name = "expenses") val expenses: List<FinanceExpenseDto> = emptyList(),
+    @Json(name = "subscriptions") val subscriptions: List<FinanceSubscriptionDto> = emptyList(),
+    @Json(name = "deletedIds") val deletedIds: List<FinanceDeletedEntry> = emptyList()
+)
+
+data class FinanceMergeResult(
+    val mergedProfile: FinanceProfileEntity,
+    val mergedExpenses: List<FinanceExpenseEntity>,
+    val mergedSubscriptions: List<FinanceSubscriptionEntity>,
+    val mergedTombstones: Map<String, Long>,
+    val changedLocal: Boolean,
+    val shouldPushBack: Boolean
+)
+
 object MisCosasSyncEngine {
 
     fun deriveTopicId(
@@ -223,6 +283,14 @@ object MisCosasSyncEngine {
 
     fun deriveExamsTopic(identifier: String, keyBase64: String): String {
         return deriveTopicId("nexus_exams_", "nexus_exams", identifier, keyBase64.trim())
+    }
+
+    fun deriveVaultTopic(identifier: String, keyBase64: String): String {
+        return deriveTopicId("nexus_vault_", "nexus_vault", identifier, keyBase64.trim())
+    }
+
+    fun deriveFinanceTopic(identifier: String, keyBase64: String): String {
+        return deriveTopicId("nexus_finance_", "nexus_finance", identifier, keyBase64.trim())
     }
 
     fun parseIsoToMillis(iso: String?): Long {
@@ -734,6 +802,104 @@ object MisCosasSyncEngine {
             mergedTombstones = merge.mergedTombstones,
             changedLocal = merge.changedLocal,
             shouldPushBack = merge.shouldPushBack
+        )
+    }
+
+    fun mergeVault(
+        localEntries: List<VaultEntryEntity>,
+        localTombstones: Map<String, Long>,
+        remoteEntries: List<VaultEntrySeedDto>,
+        remoteTombstones: Map<String, Long>
+    ): VaultMergeResult {
+        val merge = mergeLwwById(
+            localItems = localEntries,
+            remoteItems = remoteEntries.map { it.vaultToEntity() },
+            localTombstones = localTombstones,
+            remoteTombstones = remoteTombstones,
+            idOf = { it.id },
+            updatedAtOf = { it.updatedAtMillis }
+        )
+        val sorted = merge.merged.sortedWith(
+            compareByDescending<VaultEntryEntity> { it.isPinned }
+                .thenByDescending { it.updatedAtMillis }
+                .thenBy { it.title }
+        )
+        return VaultMergeResult(
+            mergedEntries = sorted,
+            mergedTombstones = merge.mergedTombstones,
+            changedLocal = merge.changedLocal,
+            shouldPushBack = merge.shouldPushBack
+        )
+    }
+
+    fun mergeFinance(
+        localProfile: FinanceProfileEntity,
+        localExpenses: List<FinanceExpenseEntity>,
+        localSubscriptions: List<FinanceSubscriptionEntity>,
+        localTombstones: Map<String, Long>,
+        remoteProfile: FinanceProfileDto?,
+        remoteExpenses: List<FinanceExpenseDto>,
+        remoteSubscriptions: List<FinanceSubscriptionDto>,
+        remoteTombstones: Map<String, Long>
+    ): FinanceMergeResult {
+        var changedLocal = false
+        var shouldPushBack = false
+
+        val mergedProfile = if (remoteProfile != null && remoteProfile.monthlyBudgetEuros >= 10.0) {
+            when {
+                remoteProfile.updatedAtMillis > localProfile.updatedAtMillis -> {
+                    val entity = remoteProfile.financeToEntity()
+                    if (entity != localProfile) changedLocal = true
+                    entity
+                }
+                localProfile.updatedAtMillis > remoteProfile.updatedAtMillis -> {
+                    shouldPushBack = true
+                    localProfile
+                }
+                else -> localProfile
+            }
+        } else {
+            shouldPushBack = true
+            localProfile
+        }
+
+        val expensesMerge = mergeLwwById(
+            localItems = localExpenses,
+            remoteItems = remoteExpenses.map { it.financeToEntity() },
+            localTombstones = localTombstones,
+            remoteTombstones = remoteTombstones,
+            idOf = { it.id },
+            updatedAtOf = { it.updatedAtMillis }
+        )
+
+        val subsMerge = mergeLwwById(
+            localItems = localSubscriptions,
+            remoteItems = remoteSubscriptions.map { it.financeToEntity() },
+            localTombstones = localTombstones,
+            remoteTombstones = remoteTombstones,
+            idOf = { it.id },
+            updatedAtOf = { it.updatedAtMillis }
+        )
+
+        val combinedTombstones = HashMap<String, Long>(expensesMerge.mergedTombstones)
+        subsMerge.mergedTombstones.forEach { (id, ts) ->
+            val prev = combinedTombstones[id] ?: 0L
+            if (ts > prev) combinedTombstones[id] = ts
+        }
+
+        return FinanceMergeResult(
+            mergedProfile = mergedProfile,
+            mergedExpenses = expensesMerge.merged.sortedWith(
+                compareByDescending<FinanceExpenseEntity> { it.dateIso }.thenByDescending { it.updatedAtMillis }
+            ),
+            mergedSubscriptions = subsMerge.merged.sortedWith(
+                compareByDescending<FinanceSubscriptionEntity> { it.isActive }
+                    .thenBy { it.billingDayOfMonth }
+                    .thenBy { it.name }
+            ),
+            mergedTombstones = combinedTombstones,
+            changedLocal = changedLocal || expensesMerge.changedLocal || subsMerge.changedLocal,
+            shouldPushBack = shouldPushBack || expensesMerge.shouldPushBack || subsMerge.shouldPushBack
         )
     }
 }

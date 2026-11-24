@@ -101,11 +101,15 @@ import dev.quintero.nexus.core.design.TextMutedSlate
 import dev.quintero.nexus.core.design.TextStarlight
 import dev.quintero.nexus.feature.exams.ExamsModuleScreen
 import dev.quintero.nexus.feature.exams.ExamsViewModel
+import dev.quintero.nexus.feature.finance.FinanceModuleScreen
+import dev.quintero.nexus.feature.finance.FinanceViewModel
 import dev.quintero.nexus.feature.nutrition.NutritionModuleScreen
 import dev.quintero.nexus.feature.nutrition.NutritionViewModel
 import dev.quintero.nexus.feature.progress.BodyProgressModuleScreen
 import dev.quintero.nexus.feature.progress.BodyProgressViewModel
 import dev.quintero.nexus.feature.schedule.UniversityScheduleRepository
+import dev.quintero.nexus.feature.vault.VaultModuleScreen
+import dev.quintero.nexus.feature.vault.VaultViewModel
 import dev.quintero.nexus.feature.workout.WorkoutModuleScreen
 import dev.quintero.nexus.feature.workout.WorkoutViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -118,6 +122,8 @@ class MainActivity : ComponentActivity() {
     private val bodyProgressViewModel: BodyProgressViewModel by viewModels()
     private val nutritionViewModel: NutritionViewModel by viewModels()
     private val examsViewModel: ExamsViewModel by viewModels()
+    private val vaultViewModel: VaultViewModel by viewModels()
+    private val financeViewModel: FinanceViewModel by viewModels()
     private val oAuthNavigationTick = MutableStateFlow(0)
     private val syncManager by lazy { MisCosasCloudSyncManager.getInstance(applicationContext) }
 
@@ -128,6 +134,7 @@ class MainActivity : ComponentActivity() {
         bodyProgressViewModel.refreshTodayDateIfNeeded()
         nutritionViewModel.refreshTodayDateIfNeeded()
         examsViewModel.refreshTodayDateIfNeeded()
+        financeViewModel.refreshTodayDateIfNeeded()
     }
 
     override fun onStop() {
@@ -149,6 +156,8 @@ class MainActivity : ComponentActivity() {
                 val bodyProgressState by bodyProgressViewModel.uiState.collectAsStateWithLifecycle()
                 val nutritionState by nutritionViewModel.uiState.collectAsStateWithLifecycle()
                 val examsState by examsViewModel.uiState.collectAsStateWithLifecycle()
+                val vaultState by vaultViewModel.uiState.collectAsStateWithLifecycle()
+                val financeState by financeViewModel.uiState.collectAsStateWithLifecycle()
                 val cloudSyncState by syncManager.syncState.collectAsStateWithLifecycle()
                 val oAuthTick by oAuthNavigationTick.collectAsStateWithLifecycle()
 
@@ -174,7 +183,9 @@ class MainActivity : ComponentActivity() {
                                 onDisconnectCloud = { syncManager.disconnectAccount() },
                                 bodyProgressUiState = bodyProgressState,
                                 nutritionUiState = nutritionState,
-                                examsUiState = examsState
+                                examsUiState = examsState,
+                                vaultUiState = vaultState,
+                                financeUiState = financeState
                             )
                         }
 
@@ -227,6 +238,20 @@ class MainActivity : ComponentActivity() {
                         MisCosasModule.FECHAS -> {
                             ExamsModuleScreen(
                                 viewModel = examsViewModel,
+                                onBackToHub = { activeModule = MisCosasModule.HUB }
+                            )
+                        }
+
+                        MisCosasModule.BOVEDA -> {
+                            VaultModuleScreen(
+                                viewModel = vaultViewModel,
+                                onBackToHub = { activeModule = MisCosasModule.HUB }
+                            )
+                        }
+
+                        MisCosasModule.FINANZAS -> {
+                            FinanceModuleScreen(
+                                viewModel = financeViewModel,
                                 onBackToHub = { activeModule = MisCosasModule.HUB }
                             )
                         }

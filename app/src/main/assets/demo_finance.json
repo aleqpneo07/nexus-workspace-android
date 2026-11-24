@@ -1,0 +1,72 @@
+{
+  "version": 1,
+  "profile": {
+    "monthlyBudgetEuros": 450.0,
+    "savingsGoalEuros": 100.0,
+    "currencySymbol": "€"
+  },
+  "expenses": [
+    {
+      "id": "demo-exp-1",
+      "title": "Compra semanal supermercado (proteína, avena, arroz)",
+      "amountEuros": 54.80,
+      "category": "SUPERMERCADO",
+      "dateIso": "TODAY",
+      "paymentMethod": "Tarjeta",
+      "notes": "Compra base de la semana",
+      "isSubscriptionCharge": false
+    },
+    {
+      "id": "demo-exp-2",
+      "title": "Impresión y encuadernación guiones de laboratorio",
+      "amountEuros": 8.50,
+      "category": "UNIVERSIDAD",
+      "dateIso": "TODAY",
+      "paymentMethod": "Efectivo",
+      "notes": "Reprografía campus",
+      "isSubscriptionCharge": false
+    },
+    {
+      "id": "demo-exp-3",
+      "title": "Creatina Monohidrato 500g",
+      "amountEuros": 21.90,
+      "category": "DEPORTE",
+      "dateIso": "TODAY",
+      "paymentMethod": "Tarjeta",
+      "notes": "Reposición trimestral",
+      "isSubscriptionCharge": false
+    }
+  ],
+  "subscriptions": [
+    {
+      "id": "demo-sub-gym",
+      "name": "Cuota Gimnasio",
+      "amountEuros": 32.90,
+      "billingCycle": "MENSUAL",
+      "billingDayOfMonth": 1,
+      "category": "DEPORTE",
+      "isActive": true,
+      "notes": "Domiciliación día 1 de cada mes"
+    },
+    {
+      "id": "demo-sub-cloud",
+      "name": "Almacenamiento Cloud & Herramientas Dev",
+      "amountEuros": 9.99,
+      "billingCycle": "MENSUAL",
+      "billingDayOfMonth": 15,
+      "category": "SUSCRIPCIONES",
+      "isActive": true,
+      "notes": "Renovación automática día 15"
+    },
+    {
+      "id": "demo-sub-music",
+      "name": "Música Streaming Plan Estudiante",
+      "amountEuros": 5.99,
+      "billingCycle": "MENSUAL",
+      "billingDayOfMonth": 22,
+      "category": "OCIO",
+      "isActive": true,
+      "notes": "Tarifa universitaria"
+    }
+  ]
+}

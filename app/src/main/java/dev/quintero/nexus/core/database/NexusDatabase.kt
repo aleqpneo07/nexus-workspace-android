@@ -9,6 +9,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import dev.quintero.nexus.core.util.DateTimeHelper
 import dev.quintero.nexus.feature.exams.ExamDao
 import dev.quintero.nexus.feature.exams.ExamDateEntity
+import dev.quintero.nexus.feature.finance.FinanceDao
+import dev.quintero.nexus.feature.finance.FinanceExpenseEntity
+import dev.quintero.nexus.feature.finance.FinanceProfileEntity
+import dev.quintero.nexus.feature.finance.FinanceSubscriptionEntity
 import dev.quintero.nexus.feature.focus.EnfoqueDao
 import dev.quintero.nexus.feature.focus.EnfoqueSubtaskEntity
 import dev.quintero.nexus.feature.focus.EnfoqueTaskEntity
@@ -21,6 +25,8 @@ import dev.quintero.nexus.feature.planner.NightTaskEntity
 import dev.quintero.nexus.feature.planner.SyncState
 import dev.quintero.nexus.feature.planner.TaskCategory
 import dev.quintero.nexus.feature.planner.TaskPriority
+import dev.quintero.nexus.feature.vault.VaultDao
+import dev.quintero.nexus.feature.vault.VaultEntryEntity
 import dev.quintero.nexus.feature.workout.WorkoutDao
 import dev.quintero.nexus.feature.workout.WorkoutDraftEntity
 import dev.quintero.nexus.feature.workout.WorkoutSessionEntity
@@ -37,9 +43,13 @@ import dev.quintero.nexus.feature.workout.WorkoutSessionEntity
         NutritionProfileEntity::class,
         NutritionMealLogEntity::class,
         NutritionDailyMetricEntity::class,
-        ExamDateEntity::class
+        ExamDateEntity::class,
+        VaultEntryEntity::class,
+        FinanceProfileEntity::class,
+        FinanceExpenseEntity::class,
+        FinanceSubscriptionEntity::class
     ],
-    version = 6,
+    version = 7,
     exportSchema = false
 )
 abstract class NexusDatabase : RoomDatabase() {
@@ -50,6 +60,8 @@ abstract class NexusDatabase : RoomDatabase() {
     abstract fun bodyProgressDao(): dev.quintero.nexus.feature.progress.BodyProgressDao
     abstract fun nutritionDao(): NutritionDao
     abstract fun examDao(): ExamDao
+    abstract fun vaultDao(): VaultDao
+    abstract fun financeDao(): FinanceDao
 
     companion object {
         @Volatile
@@ -257,6 +269,68 @@ abstract class NexusDatabase : RoomDatabase() {
             }
         }
 
+        internal val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `vault_entries` (
+                        `id` TEXT NOT NULL PRIMARY KEY,
+                        `title` TEXT NOT NULL,
+                        `category` TEXT NOT NULL,
+                        `subjectTag` TEXT NOT NULL,
+                        `payload` TEXT NOT NULL,
+                        `secondaryValue` TEXT NOT NULL,
+                        `notes` TEXT NOT NULL,
+                        `isSecret` INTEGER NOT NULL,
+                        `isPinned` INTEGER NOT NULL,
+                        `updatedAtMillis` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `finance_profile` (
+                        `id` TEXT NOT NULL PRIMARY KEY,
+                        `monthlyBudgetEuros` REAL NOT NULL,
+                        `savingsGoalEuros` REAL NOT NULL,
+                        `currencySymbol` TEXT NOT NULL,
+                        `updatedAtMillis` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `finance_expenses` (
+                        `id` TEXT NOT NULL PRIMARY KEY,
+                        `title` TEXT NOT NULL,
+                        `amountEuros` REAL NOT NULL,
+                        `category` TEXT NOT NULL,
+                        `dateIso` TEXT NOT NULL,
+                        `paymentMethod` TEXT NOT NULL,
+                        `notes` TEXT NOT NULL,
+                        `isSubscriptionCharge` INTEGER NOT NULL,
+                        `updatedAtMillis` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `finance_subscriptions` (
+                        `id` TEXT NOT NULL PRIMARY KEY,
+                        `name` TEXT NOT NULL,
+                        `amountEuros` REAL NOT NULL,
+                        `billingCycle` TEXT NOT NULL,
+                        `billingDayOfMonth` INTEGER NOT NULL,
+                        `category` TEXT NOT NULL,
+                        `isActive` INTEGER NOT NULL,
+                        `notes` TEXT NOT NULL,
+                        `updatedAtMillis` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
         fun getInstance(context: Context): NexusDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -264,7 +338,14 @@ abstract class NexusDatabase : RoomDatabase() {
                     NexusDatabase::class.java,
                     "nexus_workspace.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+                    .addMigrations(
+                        MIGRATION_1_2,
+                        MIGRATION_2_3,
+                        MIGRATION_3_4,
+                        MIGRATION_4_5,
+                        MIGRATION_5_6,
+                        MIGRATION_6_7
+                    )
                     .build()
                 INSTANCE = instance
                 instance
