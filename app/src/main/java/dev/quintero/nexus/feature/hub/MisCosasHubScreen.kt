@@ -80,6 +80,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.quintero.nexus.R
 import dev.quintero.nexus.core.design.ArcReactorCyan
+import dev.quintero.nexus.core.design.CalendarImportedPurple
 import dev.quintero.nexus.core.design.ConflictWarningRed
 import dev.quintero.nexus.core.design.DoomEmerald
 import dev.quintero.nexus.core.design.DoomEmeraldContainer
@@ -95,8 +96,10 @@ import dev.quintero.nexus.core.design.FinanceEmeraldSoft
 import dev.quintero.nexus.core.design.JetBrainsMonoFontFamily
 import dev.quintero.nexus.core.design.MinimalHairline
 import dev.quintero.nexus.core.design.MoonlightCyan
+import dev.quintero.nexus.core.design.NexusHudBackdrop
 import dev.quintero.nexus.core.design.NexusModuleTopBar
 import dev.quintero.nexus.core.design.NexusSectionHeader
+import dev.quintero.nexus.core.design.rememberArmorShape
 import dev.quintero.nexus.core.design.NightBgDeep
 import dev.quintero.nexus.core.design.NightCardSurface
 import dev.quintero.nexus.core.design.NightGlassHighlight
@@ -147,6 +150,8 @@ enum class MisCosasModule {
 }
 
 private data class HubModuleCardSpec(
+    val code: String,
+    val factionTag: String,
     val module: MisCosasModule,
     val title: String,
     val subtitle: String,
@@ -333,16 +338,20 @@ fun MisCosasHubScreen(
 
     val studyGroupCards = listOf(
         HubModuleCardSpec(
+            code = "M-01",
+            factionTag = "STARK ARC",
             module = MisCosasModule.MI_HORARIO,
             title = "Mi horario",
             subtitle = horarioSubtitle,
             metaBadge = if (uniLive.kind == LiveStatusKind.ACTIVE_NOW) "AHORA" else null,
             icon = Icons.Outlined.School,
-            accentColor = NocturnalAmber,
-            bubbleColor = NocturnalAmberContainer,
+            accentColor = ArcReactorCyan,
+            bubbleColor = ArcReactorCyan.copy(alpha = 0.14f),
             testTag = "hub_card_horario"
         ),
         HubModuleCardSpec(
+            code = "M-02",
+            factionTag = "GAMMA",
             module = MisCosasModule.FECHAS,
             title = "Fechas",
             subtitle = examsSubtitle,
@@ -353,56 +362,66 @@ fun MisCosasHubScreen(
             testTag = "hub_card_fechas"
         ),
         HubModuleCardSpec(
+            code = "M-03",
+            factionTag = "IRON MAN",
             module = MisCosasModule.NIGHT_PLANNER,
             title = "Night Planner",
             subtitle = nightSubtitle,
             metaBadge = if (nightUiState.totalPendingCount > 0) "${nightUiState.totalPendingCount}" else null,
             icon = Icons.Outlined.TaskAlt,
-            accentColor = ElectricIndigoBright,
-            bubbleColor = ElectricIndigoContainer,
+            accentColor = StarkGold,
+            bubbleColor = StarkGoldContainer,
             testTag = "hub_card_night_planner"
         ),
         HubModuleCardSpec(
+            code = "M-04",
+            factionTag = "VIBRANIUM",
             module = MisCosasModule.ENFOQUE,
             title = "Enfoque",
             subtitle = enfoqueSubtitle,
             metaBadge = if (enfoqueUiState.priorityTodayTasks.isNotEmpty()) "${enfoqueUiState.priorityTodayTasks.size} HOY" else null,
             icon = Icons.Outlined.DonutLarge,
-            accentColor = EnfoqueCoralSoft,
-            bubbleColor = EnfoqueCoralContainer,
+            accentColor = CalendarImportedPurple,
+            bubbleColor = CalendarImportedPurple.copy(alpha = 0.14f),
             testTag = "hub_card_enfoque"
         )
     )
 
     val healthGroupCards = listOf(
         HubModuleCardSpec(
+            code = "M-05",
+            factionTag = "IRON POWER",
             module = MisCosasModule.ENTRENO,
             title = "Entreno",
             subtitle = workoutSubtitle,
             metaBadge = if (workoutUiState.todayCompletedDays.isNotEmpty()) "HECHO" else null,
             icon = Icons.Outlined.FitnessCenter,
-            accentColor = WorkoutTealSoft,
-            bubbleColor = WorkoutTealSoft.copy(alpha = 0.13f),
+            accentColor = StarkCrimson,
+            bubbleColor = StarkCrimson.copy(alpha = 0.14f),
             testTag = "hub_card_entreno"
         ),
         HubModuleCardSpec(
+            code = "M-06",
+            factionTag = "ARC BIO",
             module = MisCosasModule.NUTRICION,
             title = "Nutrición",
             subtitle = nutritionSubtitle,
             metaBadge = nutritionBadge,
             icon = Icons.Outlined.Restaurant,
-            accentColor = MoonlightCyan,
-            bubbleColor = MoonlightCyan.copy(alpha = 0.14f),
+            accentColor = ArcReactorCyan,
+            bubbleColor = ArcReactorCyan.copy(alpha = 0.14f),
             testTag = "hub_card_nutricion"
         ),
         HubModuleCardSpec(
+            code = "M-07",
+            factionTag = "SS-SERUM",
             module = MisCosasModule.PROGRESO_FISICO,
             title = "Progreso físico",
             subtitle = progressSubtitle,
             metaBadge = bodyProgressUiState.nextWeighIn?.let { "Próx. ${it.nextDisplayDate}" },
             icon = Icons.Outlined.MonitorWeight,
-            accentColor = SyncSuccessGreen,
-            bubbleColor = SyncSuccessGreen.copy(alpha = 0.14f),
+            accentColor = DoomEmerald,
+            bubbleColor = DoomEmeraldContainer,
             testTag = "hub_card_progreso"
         )
     )
@@ -422,23 +441,27 @@ fun MisCosasHubScreen(
 
     val utilityGroupCards = listOf(
         HubModuleCardSpec(
+            code = "M-08",
+            factionTag = "STARK VAULT",
             module = MisCosasModule.FINANZAS,
             title = "Gastos y suscripciones",
             subtitle = financeSubtitle,
             metaBadge = financeBadge,
             icon = Icons.Outlined.AccountBalanceWallet,
-            accentColor = FinanceEmeraldSoft,
-            bubbleColor = FinanceEmeraldContainer,
+            accentColor = StarkGold,
+            bubbleColor = StarkGoldContainer,
             testTag = "hub_card_finanzas"
         ),
         HubModuleCardSpec(
+            code = "M-09",
+            factionTag = "DOOM E2EE",
             module = MisCosasModule.BOVEDA,
             title = "Bóveda rápida",
             subtitle = vaultSubtitle,
             metaBadge = vaultBadge,
             icon = Icons.Outlined.Shield,
-            accentColor = VaultVioletSoft,
-            bubbleColor = VaultVioletContainer,
+            accentColor = DoomEmerald,
+            bubbleColor = DoomEmeraldContainer,
             testTag = "hub_card_boveda"
         )
     )
@@ -447,7 +470,9 @@ fun MisCosasHubScreen(
         color = NightBgDeep,
         modifier = Modifier.fillMaxSize()
     ) {
-        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            NexusHudBackdrop()
+            BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val isWide = maxWidth >= 640.dp
             val use4ColSummary = maxWidth >= 680.dp
 
@@ -504,42 +529,32 @@ fun MisCosasHubScreen(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     Text(
-                                        text = "STARK × DOOM // HUD",
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontFamily = JetBrainsMonoFontFamily,
-                                            letterSpacing = 1.4.sp,
-                                            fontWeight = FontWeight.Bold
+                                        text = "NEXUS PRIME",
+                                        style = MaterialTheme.typography.headlineMedium.copy(
+                                            fontWeight = FontWeight.ExtraBold,
+                                            letterSpacing = (-0.5).sp
                                         ),
-                                        color = StarkGold
+                                        color = TextMoonlight
                                     )
                                     Surface(
                                         shape = RoundedCornerShape(50),
                                         color = DoomEmeraldContainer,
-                                        border = BorderStroke(1.dp, DoomEmerald.copy(alpha = 0.45f))
+                                        border = BorderStroke(1.dp, DoomEmerald.copy(alpha = 0.5f))
                                     ) {
                                         Text(
-                                            text = "v3.2",
+                                            text = "v4.0",
                                             style = MaterialTheme.typography.labelSmall.copy(
                                                 fontFamily = JetBrainsMonoFontFamily,
                                                 fontSize = 9.5.sp,
                                                 fontWeight = FontWeight.Bold
                                             ),
                                             color = DoomEmerald,
-                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 1.5.dp)
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                                         )
                                     }
                                 }
-                                Spacer(modifier = Modifier.height(2.dp))
                                 Text(
-                                    text = "Nexus Prime",
-                                    style = MaterialTheme.typography.headlineMedium.copy(
-                                        fontWeight = FontWeight.ExtraBold,
-                                        letterSpacing = (-0.5).sp
-                                    ),
-                                    color = TextMoonlight
-                                )
-                                Text(
-                                    text = "Centro de mando · 9 sistemas E2EE",
+                                    text = "Centro de mando · 9 módulos E2EE",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = TextMutedSlate
                                 )
@@ -828,6 +843,7 @@ fun MisCosasHubScreen(
                 }
             }
         }
+        }
     }
 
     if (showCloudDialog) {
@@ -882,54 +898,56 @@ private fun HubTacticalPagerCard(
     totalPages: Int,
     onClick: () -> Unit
 ) {
+    val armorShape = rememberArmorShape(14.dp)
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(22.dp),
+        shape = armorShape,
         color = NightCardSurface,
         border = BorderStroke(
             width = 1.dp,
             brush = Brush.linearGradient(
                 listOf(
-                    slide.accentColor.copy(alpha = 0.55f),
+                    slide.accentColor.copy(alpha = 0.60f),
                     NightGlassHighlight,
-                    DoomEmerald.copy(alpha = 0.25f)
+                    DoomEmerald.copy(alpha = 0.28f)
                 )
             )
         ),
         modifier = Modifier.fillMaxWidth()
     ) {
         Box(modifier = Modifier.fillMaxWidth()) {
-            // Subtle Stark x Doom HUD corner reticles
+            // Outer-hugging 90-degree HUD corner reticles (kept well clear of inner text padding)
             Canvas(modifier = Modifier.matchParentSize()) {
                 val strokePx = 1.6.dp.toPx()
-                val arm = 12.dp.toPx()
-                val inset = 10.dp.toPx()
-                val cornerColor = slide.accentColor.copy(alpha = 0.45f)
+                val arm = 10.dp.toPx()
+                val inset = 6.dp.toPx()
+                val chamferInset = 15.dp.toPx()
+                val cornerColor = slide.accentColor.copy(alpha = 0.50f)
 
-                // Top-right corner bracket
+                // Top-right corner bracket (clear of chamfer cut)
                 drawLine(
                     color = cornerColor,
-                    start = Offset(size.width - inset - arm, inset),
-                    end = Offset(size.width - inset, inset),
+                    start = Offset(size.width - chamferInset - arm, inset),
+                    end = Offset(size.width - chamferInset, inset),
                     strokeWidth = strokePx
                 )
                 drawLine(
                     color = cornerColor,
-                    start = Offset(size.width - inset, inset),
-                    end = Offset(size.width - inset, inset + arm),
+                    start = Offset(size.width - inset, chamferInset),
+                    end = Offset(size.width - inset, chamferInset + arm),
                     strokeWidth = strokePx
                 )
-                // Bottom-left corner bracket
+                // Bottom-left corner bracket (clear of chamfer cut)
                 drawLine(
                     color = cornerColor,
-                    start = Offset(inset, size.height - inset - arm),
-                    end = Offset(inset, size.height - inset),
+                    start = Offset(inset, size.height - chamferInset - arm),
+                    end = Offset(inset, size.height - chamferInset),
                     strokeWidth = strokePx
                 )
                 drawLine(
                     color = cornerColor,
-                    start = Offset(inset, size.height - inset),
-                    end = Offset(inset + arm, size.height - inset),
+                    start = Offset(chamferInset, size.height - inset),
+                    end = Offset(chamferInset + arm, size.height - inset),
                     strokeWidth = strokePx
                 )
             }
@@ -940,14 +958,14 @@ private fun HubTacticalPagerCard(
                     .background(
                         Brush.radialGradient(
                             colors = listOf(
-                                slide.accentColor.copy(alpha = 0.12f),
+                                slide.accentColor.copy(alpha = 0.14f),
                                 Color.Transparent
                             ),
                             center = Offset(80f, 40f),
-                            radius = 520f
+                            radius = 540f
                         )
                     )
-                    .padding(horizontal = 16.dp, vertical = 15.dp),
+                    .padding(horizontal = 20.dp, vertical = 18.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 // Header: Sector + Index
@@ -1130,6 +1148,8 @@ private fun HubModuleGroupGrid(
                 ) {
                     pair.forEach { card ->
                         MinimalHubModuleCard(
+                            code = card.code,
+                            factionTag = card.factionTag,
                             title = card.title,
                             subtitle = card.subtitle,
                             metaBadge = card.metaBadge,
@@ -1149,6 +1169,8 @@ private fun HubModuleGroupGrid(
         } else {
             cards.forEach { card ->
                 MinimalHubModuleCard(
+                    code = card.code,
+                    factionTag = card.factionTag,
                     title = card.title,
                     subtitle = card.subtitle,
                     metaBadge = card.metaBadge,
@@ -1280,6 +1302,8 @@ private fun MisCosasCloudSyncDialog(
 
 @Composable
 private fun MinimalHubModuleCard(
+    code: String,
+    factionTag: String,
     title: String,
     subtitle: String,
     metaBadge: String?,
@@ -1290,14 +1314,15 @@ private fun MinimalHubModuleCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val armorShape = rememberArmorShape(11.dp)
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(20.dp),
+        shape = armorShape,
         color = NightCardSurface,
         border = BorderStroke(
             width = 1.dp,
             brush = Brush.linearGradient(
-                listOf(accentColor.copy(alpha = 0.28f), NightGlassHighlight, MinimalHairline)
+                listOf(accentColor.copy(alpha = 0.36f), NightGlassHighlight, MinimalHairline)
             )
         ),
         modifier = modifier.testTag(testTag)
@@ -1305,46 +1330,55 @@ private fun MinimalHubModuleCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 15.dp),
+                .padding(horizontal = 15.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Subtle luminous vertical accent bar
+            // Luminous vertical armor bar
             Box(
                 modifier = Modifier
-                    .width(3.dp)
-                    .height(34.dp)
+                    .width(3.5.dp)
+                    .height(36.dp)
                     .clip(RoundedCornerShape(50))
-                    .background(accentColor.copy(alpha = 0.85f))
+                    .background(accentColor.copy(alpha = 0.90f))
             )
 
             Spacer(modifier = Modifier.width(12.dp))
 
             Box(
                 modifier = Modifier
-                    .size(48.dp)
-                    .clip(RoundedCornerShape(15.dp))
+                    .size(46.dp)
+                    .clip(RoundedCornerShape(13.dp))
                     .background(bubbleColor)
-                    .border(1.dp, accentColor.copy(alpha = 0.30f), RoundedCornerShape(15.dp)),
+                    .border(1.dp, accentColor.copy(alpha = 0.36f), RoundedCornerShape(13.dp)),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = icon,
                     contentDescription = title,
                     tint = accentColor,
-                    modifier = Modifier.size(23.dp)
+                    modifier = Modifier.size(22.dp)
                 )
             }
 
-            Spacer(modifier = Modifier.width(14.dp))
+            Spacer(modifier = Modifier.width(13.dp))
 
             Column(modifier = Modifier.weight(1f)) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)
                 ) {
                     Text(
+                        text = code,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = TextMutedSlate
+                    )
+                    Text(
                         text = title,
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                         color = TextMoonlight,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -1352,15 +1386,16 @@ private fun MinimalHubModuleCard(
                     )
                     if (metaBadge != null) {
                         Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = accentColor.copy(alpha = 0.14f)
+                            shape = RoundedCornerShape(6.dp),
+                            color = accentColor.copy(alpha = 0.16f),
+                            border = BorderStroke(1.dp, accentColor.copy(alpha = 0.35f))
                         ) {
                             Text(
                                 text = metaBadge,
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontFamily = JetBrainsMonoFontFamily,
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.SemiBold
+                                    fontSize = 9.5.sp,
+                                    fontWeight = FontWeight.Bold
                                 ),
                                 color = accentColor,
                                 maxLines = 1,
@@ -1370,13 +1405,29 @@ private fun MinimalHubModuleCard(
                     }
                 }
                 Spacer(modifier = Modifier.height(3.dp))
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = TextMutedSlate,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Text(
+                        text = factionTag,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = accentColor.copy(alpha = 0.85f)
+                    )
+                    Text(text = "·", style = MaterialTheme.typography.labelSmall, color = TextMutedSlate)
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextMutedSlate,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.width(8.dp))

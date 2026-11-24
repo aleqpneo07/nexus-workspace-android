@@ -1,6 +1,7 @@
 package dev.quintero.nexus.core.design
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -17,6 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -28,18 +31,100 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.cos
+import kotlin.math.sin
 
 /**
- * Unified nocturnal top header shared across Nexus modules for visual consistency.
+ * Chamfered armor-plate shape (top-right and bottom-left diagonal cuts) for the Stark x Doom HUD.
+ */
+@Composable
+fun rememberArmorShape(chamfer: Dp = 12.dp): Shape {
+    val px = with(LocalDensity.current) { chamfer.toPx() }
+    return GenericShape { size, _ ->
+        val c = px.coerceAtMost(size.minDimension * 0.25f)
+        moveTo(0f, 0f)
+        lineTo(size.width - c, 0f)
+        lineTo(size.width, c)
+        lineTo(size.width, size.height)
+        lineTo(c, size.height)
+        lineTo(0f, size.height - c)
+        close()
+    }
+}
+
+/**
+ * Subtle hexagonal carbon-armor lattice + radial Stark/Doom HUD glow backdrop.
+ */
+@Composable
+fun NexusHudBackdrop(modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier.fillMaxSize()) {
+        drawRect(color = NightBgDeep)
+
+        // Subtle Latveria emerald top-left glow & Stark crimson bottom-right glow
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(DoomEmerald.copy(alpha = 0.08f), Color.Transparent),
+                center = Offset(size.width * 0.14f, size.height * 0.10f),
+                radius = size.maxDimension * 0.45f
+            ),
+            radius = size.maxDimension * 0.45f,
+            center = Offset(size.width * 0.14f, size.height * 0.10f)
+        )
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(StarkCrimson.copy(alpha = 0.07f), Color.Transparent),
+                center = Offset(size.width * 0.88f, size.height * 0.88f),
+                radius = size.maxDimension * 0.42f
+            ),
+            radius = size.maxDimension * 0.42f,
+            center = Offset(size.width * 0.88f, size.height * 0.88f)
+        )
+
+        // Hexagonal carbon lattice
+        val r = 18.dp.toPx()
+        val dx = r * 1.5f
+        val dy = r * 1.7320508f
+        val stroke = Stroke(width = 0.6.dp.toPx())
+        val hexColor = Color.White.copy(alpha = 0.025f)
+        val cols = (size.width / dx).toInt() + 2
+        val rows = (size.height / dy).toInt() + 2
+
+        val path = Path()
+        for (col in 0..cols) {
+            val cx = col * dx
+            val yOffset = if (col % 2 == 1) dy / 2f else 0f
+            for (row in 0..rows) {
+                val cy = row * dy + yOffset
+                path.reset()
+                for (i in 0..5) {
+                    val angle = Math.toRadians((60 * i).toDouble())
+                    val vx = cx + r * cos(angle).toFloat()
+                    val vy = cy + r * sin(angle).toFloat()
+                    if (i == 0) path.moveTo(vx, vy) else path.lineTo(vx, vy)
+                }
+                path.close()
+                drawPath(path = path, color = hexColor, style = stroke)
+            }
+        }
+    }
+}
+
+/**
+ * Unified Stark x Doom tactical top header shared across all 9 Nexus modules.
  */
 @Composable
 fun NexusModuleTopBar(
@@ -51,7 +136,7 @@ fun NexusModuleTopBar(
     onBackToHub: () -> Unit,
     modifier: Modifier = Modifier,
     backTestTag: String? = null,
-    backContentDescription: String = "Volver a Mis cosas",
+    backContentDescription: String = "Volver a Nexus Prime",
     actions: @Composable RowScope.() -> Unit = {},
     bottomBar: (@Composable () -> Unit)? = null
 ) {
@@ -76,7 +161,7 @@ fun NexusModuleTopBar(
             ) {
                 Surface(
                     onClick = onBackToHub,
-                    shape = CircleShape,
+                    shape = RoundedCornerShape(11.dp),
                     color = NightCardSurface,
                     border = BorderStroke(1.dp, NightGlassHighlight),
                     modifier = backModifier
@@ -100,7 +185,9 @@ fun NexusModuleTopBar(
                         .background(iconContainerColor)
                         .border(
                             width = 1.dp,
-                            color = accentColor.copy(alpha = 0.32f),
+                            brush = Brush.linearGradient(
+                                listOf(accentColor.copy(alpha = 0.65f), StarkGold.copy(alpha = 0.35f))
+                            ),
                             shape = RoundedCornerShape(11.dp)
                         ),
                     contentAlignment = Alignment.Center
@@ -148,13 +235,15 @@ fun NexusModuleTopBar(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(1.dp)
+                    .height(1.5.dp)
                     .background(
                         Brush.horizontalGradient(
                             colors = listOf(
-                                MinimalHairline,
-                                accentColor.copy(alpha = 0.28f),
-                                MinimalHairline
+                                Color.Transparent,
+                                DoomEmerald.copy(alpha = 0.55f),
+                                accentColor.copy(alpha = 0.8f),
+                                StarkGold.copy(alpha = 0.55f),
+                                Color.Transparent
                             )
                         )
                     )
@@ -164,7 +253,7 @@ fun NexusModuleTopBar(
 }
 
 /**
- * Minimalist uppercase section divider used in the Hub and module dashboards.
+ * Tactical HUD section divider with metallic gradient hairline.
  */
 @Composable
 fun NexusSectionHeader(
@@ -180,20 +269,32 @@ fun NexusSectionHeader(
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
         Text(
-            text = title.uppercase(),
+            text = "// ${title.uppercase()}",
             style = MaterialTheme.typography.labelSmall.copy(
-                fontWeight = FontWeight.SemiBold,
+                fontFamily = JetBrainsMonoFontFamily,
+                fontWeight = FontWeight.Bold,
                 letterSpacing = 1.1.sp
             ),
-            color = TextMutedSlate,
+            color = StarkGold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
+        )
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .padding(horizontal = 10.dp)
+                .height(1.dp)
+                .background(
+                    Brush.horizontalGradient(
+                        listOf(StarkGold.copy(alpha = 0.4f), DoomEmerald.copy(alpha = 0.18f), Color.Transparent)
+                    )
+                )
         )
         if (!trailingText.isNullOrBlank()) {
             Text(
                 text = trailingText,
-                style = MaterialTheme.typography.labelSmall,
-                color = TextMutedSlate.copy(alpha = 0.85f),
+                style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
+                color = TextMutedSlate,
                 maxLines = 1
             )
         }
@@ -201,13 +302,13 @@ fun NexusSectionHeader(
 }
 
 /**
- * Nocturnal elevated card with subtle top-left accent gradient border.
+ * Armored elevated card with chamfered cut and subtle Stark/Doom border.
  */
 @Composable
 fun NexusAccentCard(
     accentColor: Color,
     modifier: Modifier = Modifier,
-    shape: Shape = RoundedCornerShape(20.dp),
+    shape: Shape = rememberArmorShape(12.dp),
     containerColor: Color = NightCardSurface,
     onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
@@ -216,9 +317,9 @@ fun NexusAccentCard(
         width = 1.dp,
         brush = Brush.linearGradient(
             colors = listOf(
-                accentColor.copy(alpha = 0.26f),
-                MinimalHairline,
-                MinimalHairline
+                accentColor.copy(alpha = 0.40f),
+                NightGlassHighlight,
+                DoomEmerald.copy(alpha = 0.18f)
             )
         )
     )
@@ -245,7 +346,7 @@ fun NexusAccentCard(
 }
 
 /**
- * Compact KPI tile used in module top Bento summary strips with aligned mono value and icon badge.
+ * Compact KPI tile used in module top strips with chamfered edge, aligned mono value and icon badge.
  */
 @Composable
 fun NexusKpiTile(
@@ -257,10 +358,11 @@ fun NexusKpiTile(
     icon: ImageVector? = null,
     onClick: (() -> Unit)? = null
 ) {
+    val armorShape = rememberArmorShape(9.dp)
     val border = BorderStroke(
         width = 1.dp,
         brush = Brush.linearGradient(
-            listOf(accentColor.copy(alpha = 0.28f), MinimalHairline)
+            listOf(accentColor.copy(alpha = 0.36f), MinimalHairline)
         )
     )
     val content: @Composable () -> Unit = {
@@ -276,7 +378,8 @@ fun NexusKpiTile(
                 Text(
                     text = label.uppercase(),
                     style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 9.5.sp,
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontSize = 9.sp,
                         letterSpacing = 0.8.sp,
                         fontWeight = FontWeight.SemiBold
                     ),
@@ -289,7 +392,7 @@ fun NexusKpiTile(
                     Icon(
                         imageVector = icon,
                         contentDescription = null,
-                        tint = accentColor.copy(alpha = 0.85f),
+                        tint = accentColor.copy(alpha = 0.88f),
                         modifier = Modifier.size(13.dp)
                     )
                 }
@@ -317,7 +420,7 @@ fun NexusKpiTile(
     if (onClick != null) {
         Surface(
             onClick = onClick,
-            shape = RoundedCornerShape(16.dp),
+            shape = armorShape,
             color = NightSubtleElevated,
             border = border,
             modifier = modifier
@@ -326,7 +429,7 @@ fun NexusKpiTile(
         }
     } else {
         Surface(
-            shape = RoundedCornerShape(16.dp),
+            shape = armorShape,
             color = NightSubtleElevated,
             border = border,
             modifier = modifier
