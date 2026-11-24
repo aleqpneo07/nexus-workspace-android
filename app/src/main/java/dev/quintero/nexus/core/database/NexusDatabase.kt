@@ -49,7 +49,7 @@ import dev.quintero.nexus.feature.workout.WorkoutSessionEntity
         FinanceExpenseEntity::class,
         FinanceSubscriptionEntity::class
     ],
-    version = 7,
+    version = 9,
     exportSchema = false
 )
 abstract class NexusDatabase : RoomDatabase() {
@@ -331,6 +331,20 @@ abstract class NexusDatabase : RoomDatabase() {
             }
         }
 
+        internal val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // Schema alignment for devices that previously ran v8
+            }
+        }
+
+        internal val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // Ensure all v6/v7 tables exist without touching existing user data
+                MIGRATION_5_6.migrate(db)
+                MIGRATION_6_7.migrate(db)
+            }
+        }
+
         fun getInstance(context: Context): NexusDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -344,7 +358,9 @@ abstract class NexusDatabase : RoomDatabase() {
                         MIGRATION_3_4,
                         MIGRATION_4_5,
                         MIGRATION_5_6,
-                        MIGRATION_6_7
+                        MIGRATION_6_7,
+                        MIGRATION_7_8,
+                        MIGRATION_8_9
                     )
                     .build()
                 INSTANCE = instance
