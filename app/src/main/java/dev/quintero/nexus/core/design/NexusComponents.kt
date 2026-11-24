@@ -28,6 +28,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -54,15 +55,17 @@ import kotlin.math.sin
 @Composable
 fun rememberArmorShape(chamfer: Dp = 12.dp): Shape {
     val px = with(LocalDensity.current) { chamfer.toPx() }
-    return GenericShape { size, _ ->
-        val c = px.coerceAtMost(size.minDimension * 0.25f)
-        moveTo(0f, 0f)
-        lineTo(size.width - c, 0f)
-        lineTo(size.width, c)
-        lineTo(size.width, size.height)
-        lineTo(c, size.height)
-        lineTo(0f, size.height - c)
-        close()
+    return remember(px) {
+        GenericShape { size, _ ->
+            val c = px.coerceAtMost(size.minDimension * 0.25f).coerceAtLeast(0f)
+            moveTo(0f, 0f)
+            lineTo((size.width - c).coerceAtLeast(0f), 0f)
+            lineTo(size.width, c.coerceAtMost(size.height))
+            lineTo(size.width, size.height)
+            lineTo(c.coerceAtMost(size.width), size.height)
+            lineTo(0f, (size.height - c).coerceAtLeast(0f))
+            close()
+        }
     }
 }
 
@@ -73,24 +76,27 @@ fun rememberArmorShape(chamfer: Dp = 12.dp): Shape {
 fun NexusHudBackdrop(modifier: Modifier = Modifier) {
     Canvas(modifier = modifier.fillMaxSize()) {
         drawRect(color = NightBgDeep)
+        if (size.width <= 1f || size.height <= 1f) return@Canvas
 
         // Subtle Latveria emerald top-left glow & Stark crimson bottom-right glow
+        val emeraldRadius = (size.maxDimension * 0.45f).coerceAtLeast(1f)
+        val crimsonRadius = (size.maxDimension * 0.42f).coerceAtLeast(1f)
         drawCircle(
             brush = Brush.radialGradient(
                 colors = listOf(DoomEmerald.copy(alpha = 0.08f), Color.Transparent),
                 center = Offset(size.width * 0.14f, size.height * 0.10f),
-                radius = size.maxDimension * 0.45f
+                radius = emeraldRadius
             ),
-            radius = size.maxDimension * 0.45f,
+            radius = emeraldRadius,
             center = Offset(size.width * 0.14f, size.height * 0.10f)
         )
         drawCircle(
             brush = Brush.radialGradient(
                 colors = listOf(StarkCrimson.copy(alpha = 0.07f), Color.Transparent),
                 center = Offset(size.width * 0.88f, size.height * 0.88f),
-                radius = size.maxDimension * 0.42f
+                radius = crimsonRadius
             ),
-            radius = size.maxDimension * 0.42f,
+            radius = crimsonRadius,
             center = Offset(size.width * 0.88f, size.height * 0.88f)
         )
 
