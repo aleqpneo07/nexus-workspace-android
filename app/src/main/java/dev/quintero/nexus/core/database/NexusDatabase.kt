@@ -25,6 +25,9 @@ import dev.quintero.nexus.feature.planner.NightTaskEntity
 import dev.quintero.nexus.feature.planner.SyncState
 import dev.quintero.nexus.feature.planner.TaskCategory
 import dev.quintero.nexus.feature.planner.TaskPriority
+import dev.quintero.nexus.feature.usage.UsageAppRuleEntity
+import dev.quintero.nexus.feature.usage.UsageDailySnapshotEntity
+import dev.quintero.nexus.feature.usage.UsageDao
 import dev.quintero.nexus.feature.vault.VaultDao
 import dev.quintero.nexus.feature.vault.VaultEntryEntity
 import dev.quintero.nexus.feature.workout.WorkoutDao
@@ -47,9 +50,11 @@ import dev.quintero.nexus.feature.workout.WorkoutSessionEntity
         VaultEntryEntity::class,
         FinanceProfileEntity::class,
         FinanceExpenseEntity::class,
-        FinanceSubscriptionEntity::class
+        FinanceSubscriptionEntity::class,
+        UsageAppRuleEntity::class,
+        UsageDailySnapshotEntity::class
     ],
-    version = 9,
+    version = 10,
     exportSchema = false
 )
 abstract class NexusDatabase : RoomDatabase() {
@@ -62,6 +67,7 @@ abstract class NexusDatabase : RoomDatabase() {
     abstract fun examDao(): ExamDao
     abstract fun vaultDao(): VaultDao
     abstract fun financeDao(): FinanceDao
+    abstract fun usageDao(): UsageDao
 
     companion object {
         @Volatile
@@ -345,6 +351,34 @@ abstract class NexusDatabase : RoomDatabase() {
             }
         }
 
+        internal val MIGRATION_9_10 = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `nexus_usage_rules` (
+                        `packageName` TEXT NOT NULL PRIMARY KEY,
+                        `appLabel` TEXT NOT NULL,
+                        `dailyLimitMinutes` INTEGER NOT NULL,
+                        `categoryTag` TEXT NOT NULL,
+                        `isTracked` INTEGER NOT NULL,
+                        `updatedAtMillis` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `nexus_usage_snapshots` (
+                        `dateIso` TEXT NOT NULL PRIMARY KEY,
+                        `totalMinutes` INTEGER NOT NULL,
+                        `topAppsJson` TEXT NOT NULL,
+                        `unlocksCount` INTEGER NOT NULL,
+                        `updatedAtMillis` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
         fun getInstance(context: Context): NexusDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -360,7 +394,8 @@ abstract class NexusDatabase : RoomDatabase() {
                         MIGRATION_5_6,
                         MIGRATION_6_7,
                         MIGRATION_7_8,
-                        MIGRATION_8_9
+                        MIGRATION_8_9,
+                        MIGRATION_9_10
                     )
                     .build()
                 INSTANCE = instance

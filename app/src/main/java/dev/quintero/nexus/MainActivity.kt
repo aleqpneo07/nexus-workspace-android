@@ -108,6 +108,8 @@ import dev.quintero.nexus.feature.nutrition.NutritionViewModel
 import dev.quintero.nexus.feature.progress.BodyProgressModuleScreen
 import dev.quintero.nexus.feature.progress.BodyProgressViewModel
 import dev.quintero.nexus.feature.schedule.UniversityScheduleRepository
+import dev.quintero.nexus.feature.usage.UsageModuleScreen
+import dev.quintero.nexus.feature.usage.UsageViewModel
 import dev.quintero.nexus.feature.vault.VaultModuleScreen
 import dev.quintero.nexus.feature.vault.VaultViewModel
 import dev.quintero.nexus.feature.workout.WorkoutModuleScreen
@@ -124,6 +126,7 @@ class MainActivity : ComponentActivity() {
     private val examsViewModel: ExamsViewModel by viewModels()
     private val vaultViewModel: VaultViewModel by viewModels()
     private val financeViewModel: FinanceViewModel by viewModels()
+    private val usageViewModel: UsageViewModel by viewModels()
     private val oAuthNavigationTick = MutableStateFlow(0)
     private val syncManager by lazy { MisCosasCloudSyncManager.getInstance(applicationContext) }
 
@@ -135,6 +138,7 @@ class MainActivity : ComponentActivity() {
         nutritionViewModel.refreshTodayDateIfNeeded()
         examsViewModel.refreshTodayDateIfNeeded()
         financeViewModel.refreshTodayDateIfNeeded()
+        usageViewModel.refreshUsageStats()
     }
 
     override fun onStop() {
@@ -158,6 +162,7 @@ class MainActivity : ComponentActivity() {
                 val examsState by examsViewModel.uiState.collectAsStateWithLifecycle()
                 val vaultState by vaultViewModel.uiState.collectAsStateWithLifecycle()
                 val financeState by financeViewModel.uiState.collectAsStateWithLifecycle()
+                val usageState by usageViewModel.uiState.collectAsStateWithLifecycle()
                 val cloudSyncState by syncManager.syncState.collectAsStateWithLifecycle()
                 val oAuthTick by oAuthNavigationTick.collectAsStateWithLifecycle()
 
@@ -185,7 +190,8 @@ class MainActivity : ComponentActivity() {
                                 nutritionUiState = nutritionState,
                                 examsUiState = examsState,
                                 vaultUiState = vaultState,
-                                financeUiState = financeState
+                                financeUiState = financeState,
+                                usageUiState = usageState
                             )
                         }
 
@@ -252,6 +258,13 @@ class MainActivity : ComponentActivity() {
                         MisCosasModule.FINANZAS -> {
                             FinanceModuleScreen(
                                 viewModel = financeViewModel,
+                                onBackToHub = { activeModule = MisCosasModule.HUB }
+                            )
+                        }
+
+                        MisCosasModule.USO -> {
+                            UsageModuleScreen(
+                                viewModel = usageViewModel,
                                 onBackToHub = { activeModule = MisCosasModule.HUB }
                             )
                         }

@@ -38,6 +38,7 @@ import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.DonutLarge
 import androidx.compose.material.icons.outlined.Event
 import androidx.compose.material.icons.outlined.FitnessCenter
+import androidx.compose.material.icons.outlined.HourglassBottom
 import androidx.compose.material.icons.outlined.MonitorWeight
 import androidx.compose.material.icons.outlined.Restaurant
 import androidx.compose.material.icons.outlined.School
@@ -96,6 +97,7 @@ import dev.quintero.nexus.core.design.FinanceEmeraldSoft
 import dev.quintero.nexus.core.design.JetBrainsMonoFontFamily
 import dev.quintero.nexus.core.design.MinimalHairline
 import dev.quintero.nexus.core.design.MoonlightCyan
+import dev.quintero.nexus.core.design.MoonlightCyanContainer
 import dev.quintero.nexus.core.design.NexusHudBackdrop
 import dev.quintero.nexus.core.design.NexusModuleTopBar
 import dev.quintero.nexus.core.design.NexusSectionHeader
@@ -130,6 +132,8 @@ import dev.quintero.nexus.feature.schedule.LiveStatusKind
 import dev.quintero.nexus.feature.schedule.UniSubject
 import dev.quintero.nexus.feature.schedule.UniversityScheduleRepository
 import dev.quintero.nexus.feature.schedule.UniversityScheduleScreen
+import dev.quintero.nexus.feature.usage.UsageDomainHelper
+import dev.quintero.nexus.feature.usage.UsageUiState
 import dev.quintero.nexus.feature.vault.VaultUiState
 import dev.quintero.nexus.feature.workout.WorkoutUiState
 import dev.quintero.nexus.sync.MisCosasSyncUiState
@@ -146,7 +150,8 @@ enum class MisCosasModule {
     NUTRICION,
     FECHAS,
     BOVEDA,
-    FINANZAS
+    FINANZAS,
+    USO
 }
 
 private data class HubModuleCardSpec(
@@ -267,7 +272,8 @@ fun MisCosasHubScreen(
     nutritionUiState: NutritionUiState = NutritionUiState(),
     examsUiState: ExamsUiState = ExamsUiState(),
     vaultUiState: VaultUiState = VaultUiState(),
-    financeUiState: FinanceUiState = FinanceUiState()
+    financeUiState: FinanceUiState = FinanceUiState(),
+    usageUiState: UsageUiState = UsageUiState()
 ) {
     val todayHuman = DateTimeHelper.formatFullDayShortEs(DateTimeHelper.todayIso())
     val uniLive = remember { UniversityScheduleRepository.resolveLiveStatus() }
@@ -439,6 +445,17 @@ fun MisCosasHubScreen(
     }
     val vaultBadge = if (vaultUiState.pinnedCount > 0) "${vaultUiState.pinnedCount} FIJADOS" else "${vaultUiState.totalCount} ITEMS"
 
+    val usageSubtitle = when {
+        !usageUiState.hasPermission -> "Permiso de acceso al uso pendiente de activar"
+        usageUiState.topApp != null -> "Hoy ${UsageDomainHelper.formatDuration(usageUiState.totalMinutes)} · Top: ${usageUiState.topApp.appLabel}"
+        else -> "Telemetría de apps, límites diarios e historial"
+    }
+    val usageBadge = when {
+        !usageUiState.hasPermission -> "ACTIVAR"
+        usageUiState.exceededLimitsCount > 0 -> "${usageUiState.exceededLimitsCount} EXCEDIDO"
+        else -> "${usageUiState.goalPercent}% META"
+    }
+
     val utilityGroupCards = listOf(
         HubModuleCardSpec(
             code = "M-08",
@@ -463,6 +480,18 @@ fun MisCosasHubScreen(
             accentColor = DoomEmerald,
             bubbleColor = DoomEmeraldContainer,
             testTag = "hub_card_boveda"
+        ),
+        HubModuleCardSpec(
+            code = "M-10",
+            factionTag = "STARK TELEMETRY",
+            module = MisCosasModule.USO,
+            title = "Tiempo de uso",
+            subtitle = usageSubtitle,
+            metaBadge = usageBadge,
+            icon = Icons.Outlined.HourglassBottom,
+            accentColor = ArcReactorCyan,
+            bubbleColor = MoonlightCyanContainer,
+            testTag = "hub_card_uso"
         )
     )
 
@@ -554,7 +583,7 @@ fun MisCosasHubScreen(
                                     }
                                 }
                                 Text(
-                                    text = "Centro de mando · 9 módulos E2EE",
+                                    text = "Centro de mando · 10 módulos E2EE",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = TextMutedSlate
                                 )
@@ -722,6 +751,24 @@ fun MisCosasHubScreen(
                             accentColor = VaultVioletSoft,
                             icon = Icons.Outlined.Shield,
                             module = MisCosasModule.BOVEDA
+                        ),
+                        HubPagerSlide(
+                            sectorLabel = "SYS-10 // BIENESTAR DIGITAL",
+                            moduleTitle = "Tiempo de uso",
+                            heroValue = UsageDomainHelper.formatDuration(usageUiState.totalMinutes),
+                            heroUnit = "/ ${UsageDomainHelper.formatDuration(usageUiState.dailyGoalMinutes)}",
+                            detailLine = if (!usageUiState.hasPermission) {
+                                "Permiso PACKAGE_USAGE_STATS pendiente de activar"
+                            } else {
+                                "${usageUiState.allApps.size} apps activas hoy · ${usageUiState.activeRulesCount} límites configurados"
+                            },
+                            secondaryLine = usageUiState.topApp?.let {
+                                "Top hoy: ${it.appLabel} (${UsageDomainHelper.formatDuration(it.durationMinutes)})"
+                            } ?: "Pulsa para ver desglose por aplicación",
+                            progressFraction = (usageUiState.goalPercent / 100f).coerceIn(0f, 1f),
+                            accentColor = ArcReactorCyan,
+                            icon = Icons.Outlined.HourglassBottom,
+                            module = MisCosasModule.USO
                         )
                     )
 

@@ -1,10 +1,10 @@
 # Nexus Workspace (Android)
 
-Suite modular **offline-first** en Kotlin y Jetpack Compose para móvil y tablet que unifica **9 espacios de productividad, estudio, finanzas y bienestar personal** bajo una estética nocturna minimalista, con sincronización multi-dispositivo cifrada de extremo a extremo (**AES-256-GCM**) e integración opcional con **Google Calendar (OAuth 2.0 PKCE)** y **Gemini Vision API**.
+Suite modular **offline-first** en Kotlin y Jetpack Compose para móvil y tablet que unifica **10 espacios de productividad, estudio, finanzas y bienestar personal** bajo una estética táctico-nocturna **Stark × Doom HUD**, con sincronización multi-dispositivo cifrada de extremo a extremo (**AES-256-GCM**) e integración opcional con **Google Calendar (OAuth 2.0 PKCE)** y **Gemini Vision API**.
 
 ---
 
-## Módulos de la Suite (v3.0)
+## Módulos de la Suite (v4.1)
 
 1. **Mi Horario**: Motor dinámico de horario académico JSON con indicadores en vivo, descansos y detección de solapamientos.
 2. **Entreno**: Rutina de 5 días con progreso de series en vivo, relleno rápido desde la última marca (`= Ant`), temporizador automático tras completar serie (`Auto 2m`), notas de técnica desplegables, historial filtrable por día/volumen y backups JSON.
@@ -15,6 +15,7 @@ Suite modular **offline-first** en Kotlin y Jetpack Compose para móvil y tablet
 7. **Fechas**: Cuenta atrás de exámenes, parciales, entregas y hitos clave con selector **«Mirar desde día X»**, hoja de ruta de estudio en 3 fases con % de preparación y registro de calificaciones.
 8. **Bóveda rápida E2EE**: Almacén rápido de comandos de sistemas/terminal, conexiones **Lab / SSH**, enlaces y credenciales con ocultación visual (`••••`), copia al portapapeles en 1 toque, etiquetas por asignatura y elementos fijados.
 9. **Gastos y suscripciones**: Control mensual de presupuesto, registro de gastos por categoría, gestor de suscripciones y cuotas fijas (mensuales y anuales prorrateadas) con aviso de próximo cobro y desglose porcentual.
+10. **Tiempo de uso**: Telemetría diaria por aplicación (`UsageStatsManager`), objetivos diarios, límites personalizados por app, historial de 7 días y backups JSON.
 
 ---
 
@@ -26,7 +27,7 @@ app/src/main/java/dev/quintero/nexus/
 ├── MainActivity.kt                  # Shell de navegación modular y gestión OAuth PKCE
 ├── core/
 │   ├── crypto/SyncCryptoManager.kt  # Derivación PBKDF2-HMAC-SHA256 + cifrado AES-256-GCM
-│   ├── database/NexusDatabase.kt    # Room v7 con migraciones 1 -> 7 y DAO por módulo
+│   ├── database/NexusDatabase.kt    # Room v10 con migraciones 1 -> 10 y DAO por módulo
 │   ├── design/                      # Paleta nocturna Material 3 (`NexusTheme`) y `NexusComponents.kt`
 │   └── util/                        # Formateo temporal ISO/es-ES, PKCE Base64URL y backups
 ├── feature/
@@ -39,7 +40,8 @@ app/src/main/java/dev/quintero/nexus/
 │   ├── nutrition/                   # Escáner ML Kit/ZXing (EAN/GS1/QR), Open Food Facts y Gemini/OCR
 │   ├── exams/                       # Fechas, cuenta atrás con día X simulado y fases de estudio
 │   ├── vault/                       # Bóveda rápida de comandos, SSH Lab, enlaces y secretos
-│   └── finance/                     # Control de gastos mensuales, suscripciones fijas y desglose
+│   ├── finance/                     # Control de gastos mensuales, suscripciones fijas y desglose
+│   └── usage/                       # Telemetría de tiempo de uso, límites diarios e historial
 └── sync/
     ├── MisCosasSyncModels.kt        # Motor LWW + tombstones deterministas (8 módulos sincronizados)
     └── MisCosasCloudSyncManager.kt  # Orquestador SSE/poll sobre HTTPS cifrado con E2EE
