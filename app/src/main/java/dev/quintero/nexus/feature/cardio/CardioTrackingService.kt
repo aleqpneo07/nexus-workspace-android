@@ -13,6 +13,9 @@ import android.content.pm.ServiceInfo
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
 import android.os.Build
 import android.os.Bundle
 import android.os.IBinder
@@ -21,6 +24,7 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import dev.quintero.nexus.MainActivity
@@ -234,6 +238,9 @@ class CardioTrackingService : Service() {
     private var locationManager: LocationManager? = null
     private var tts: TextToSpeech? = null
     private var ttsReady = false
+    private var audioManager: AudioManager? = null
+    private var activeDuckFocusRequest: AudioFocusRequest? = null
+    private var duckReleaseJob: Job? = null
 
     private val gpsListener = object : LocationListener {
         override fun onLocationChanged(location: Location) {
@@ -283,6 +290,8 @@ class CardioTrackingService : Service() {
     override fun onDestroy() {
         unregisterLocationUpdates()
         tickerJob?.cancel()
+        duckReleaseJob?.cancel()
+        abandonDuckAudioFocus()
         serviceScope.cancel()
         runCatching {
             tts?.stop()
@@ -490,8 +499,48 @@ class CardioTrackingService : Service() {
         val min = totalSec / 60
         val sec = totalSec % 60
         val speech = "Kilómetro ${split.kmIndex}. Último kilómetro en $min minutos y $sec segundos."
+
+        requestDuckAudioFocus()
+        duckReleaseJob?.cancel()
+        duckReleaseJob = serviceScope.launch {
+            delay(7_000L)
+            abandonDuckAudioFocus()
+        }
+
         runCatching {
             tts?.speak(speech, TextToSpeech.QUEUE_FLUSH, null, "split_${split.kmIndex}")
+        }.onFailure {
+            abandonDuckAudioFocus()
+        }
+    }
+
+    private fun requestDuckAudioFocus() {
+        runCatching {
+            val am = audioManager
+                ?: (getSystemService(Context.AUDIO_SERVICE) as? AudioManager)?.also { audioManager = it }
+                ?: return
+            abandonDuckAudioFocus()
+
+            val attrs = AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                .build()
+            val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+                .setAudioAttributes(attrs)
+                .setAcceptsDelayedFocusGain(false)
+                .setOnAudioFocusChangeListener { }
+                .build()
+            if (am.requestAudioFocus(req) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
+                activeDuckFocusRequest = req
+            }
+        }
+    }
+
+    private fun abandonDuckAudioFocus() {
+        runCatching {
+            val req = activeDuckFocusRequest ?: return
+            activeDuckFocusRequest = null
+            audioManager?.abandonAudioFocusRequest(req)
         }
     }
 
@@ -513,9 +562,32 @@ class CardioTrackingService : Service() {
 
     private fun initTextToSpeech() {
         runCatching {
+            audioManager = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
             tts = TextToSpeech(applicationContext) { status ->
                 if (status == TextToSpeech.SUCCESS) {
                     val res = tts?.setLanguage(Locale.forLanguageTag("es-ES"))
+                    tts?.setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                            .build()
+                    )
+                    tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                        override fun onStart(utteranceId: String?) = Unit
+                        override fun onDone(utteranceId: String?) {
+                            duckReleaseJob?.cancel()
+                            abandonDuckAudioFocus()
+                        }
+                        @Deprecated("Deprecated in Java")
+                        override fun onError(utteranceId: String?) {
+                            duckReleaseJob?.cancel()
+                            abandonDuckAudioFocus()
+                        }
+                        override fun onError(utteranceId: String?, errorCode: Int) {
+                            duckReleaseJob?.cancel()
+                            abandonDuckAudioFocus()
+                        }
+                    })
                     ttsReady = res != TextToSpeech.LANG_MISSING_DATA && res != TextToSpeech.LANG_NOT_SUPPORTED
                 }
             }
