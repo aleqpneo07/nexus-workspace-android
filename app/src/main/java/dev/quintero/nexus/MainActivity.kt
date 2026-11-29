@@ -99,6 +99,8 @@ import dev.quintero.nexus.core.design.SyncSuccessGreen
 import dev.quintero.nexus.core.design.TextMoonlight
 import dev.quintero.nexus.core.design.TextMutedSlate
 import dev.quintero.nexus.core.design.TextStarlight
+import dev.quintero.nexus.feature.cardio.CardioModuleScreen
+import dev.quintero.nexus.feature.cardio.CardioViewModel
 import dev.quintero.nexus.feature.exams.ExamsModuleScreen
 import dev.quintero.nexus.feature.exams.ExamsViewModel
 import dev.quintero.nexus.feature.finance.FinanceModuleScreen
@@ -127,7 +129,9 @@ class MainActivity : ComponentActivity() {
     private val vaultViewModel: VaultViewModel by viewModels()
     private val financeViewModel: FinanceViewModel by viewModels()
     private val usageViewModel: UsageViewModel by viewModels()
+    private val cardioViewModel: CardioViewModel by viewModels()
     private val oAuthNavigationTick = MutableStateFlow(0)
+    private val requestedModuleTick = MutableStateFlow<Pair<MisCosasModule, Int>?>(null)
     private val syncManager by lazy { MisCosasCloudSyncManager.getInstance(applicationContext) }
 
     override fun onStart() {
@@ -139,6 +143,7 @@ class MainActivity : ComponentActivity() {
         examsViewModel.refreshTodayDateIfNeeded()
         financeViewModel.refreshTodayDateIfNeeded()
         usageViewModel.refreshUsageStats()
+        cardioViewModel.onAppForeground()
     }
 
     override fun onStop() {
@@ -163,14 +168,22 @@ class MainActivity : ComponentActivity() {
                 val vaultState by vaultViewModel.uiState.collectAsStateWithLifecycle()
                 val financeState by financeViewModel.uiState.collectAsStateWithLifecycle()
                 val usageState by usageViewModel.uiState.collectAsStateWithLifecycle()
+                val cardioState by cardioViewModel.uiState.collectAsStateWithLifecycle()
                 val cloudSyncState by syncManager.syncState.collectAsStateWithLifecycle()
                 val oAuthTick by oAuthNavigationTick.collectAsStateWithLifecycle()
+                val moduleRequest by requestedModuleTick.collectAsStateWithLifecycle()
 
                 var activeModule by rememberSaveable { mutableStateOf(MisCosasModule.HUB) }
 
                 LaunchedEffect(oAuthTick) {
                     if (oAuthTick > 0) {
                         activeModule = MisCosasModule.NIGHT_PLANNER
+                    }
+                }
+
+                LaunchedEffect(moduleRequest) {
+                    moduleRequest?.let { (target, _) ->
+                        activeModule = target
                     }
                 }
 
@@ -191,7 +204,8 @@ class MainActivity : ComponentActivity() {
                                 examsUiState = examsState,
                                 vaultUiState = vaultState,
                                 financeUiState = financeState,
-                                usageUiState = usageState
+                                usageUiState = usageState,
+                                cardioUiState = cardioState
                             )
                         }
 
@@ -268,6 +282,13 @@ class MainActivity : ComponentActivity() {
                                 onBackToHub = { activeModule = MisCosasModule.HUB }
                             )
                         }
+
+                        MisCosasModule.CARDIO -> {
+                            CardioModuleScreen(
+                                viewModel = cardioViewModel,
+                                onBackToHub = { activeModule = MisCosasModule.HUB }
+                            )
+                        }
                     }
                 }
             }
@@ -280,6 +301,11 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun checkOAuthRedirectIntent(intent: Intent?) {
+        val openMod = intent?.getStringExtra("nexus_open_module")
+        if (openMod == "CARDIO") {
+            val prevCount = requestedModuleTick.value?.second ?: 0
+            requestedModuleTick.value = MisCosasModule.CARDIO to (prevCount + 1)
+        }
         val data = intent?.data ?: return
         val scheme = data.scheme.orEmpty()
         if (scheme == BuildConfig.APPLICATION_ID || scheme == "nexus") {

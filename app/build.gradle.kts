@@ -24,10 +24,10 @@ android {
 
     defaultConfig {
         applicationId = "dev.quintero.nexus.app"
-        minSdk = 24
+        minSdk = 26
         targetSdk = 36
-        versionCode = 16
-        versionName = "4.1.1"
+        versionCode = 17
+        versionName = "4.2.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -146,6 +146,8 @@ dependencies {
     implementation(libs.zxing.core)
     implementation(libs.mlkit.barcode.scanning)
     implementation(libs.mlkit.text.recognition)
+    implementation(libs.androidx.health.connect.client)
+    implementation(libs.osmdroid.android)
 
     testImplementation(libs.androidx.compose.ui.test.junit4)
     testImplementation(libs.androidx.core)

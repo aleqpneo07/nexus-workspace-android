@@ -1,5 +1,8 @@
 package dev.quintero.nexus.feature.usage
 
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -328,6 +331,23 @@ fun UsageModuleScreen(
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
                                     Text("Conceder acceso en Ajustes", fontWeight = FontWeight.Bold)
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        val appInfoIntent = Intent(
+                                            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                            Uri.fromParts("package", context.packageName, null)
+                                        ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+                                        runCatching { context.startActivity(appInfoIntent) }
+                                    },
+                                    border = BorderStroke(1.dp, StarkGold.copy(alpha = 0.45f)),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(
+                                        "Info de la app (⋮ Permitir ajustes restringidos)",
+                                        color = TextStarlight,
+                                        style = MaterialTheme.typography.labelMedium
+                                    )
                                 }
                             }
                         }

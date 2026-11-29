@@ -7,6 +7,10 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import dev.quintero.nexus.core.util.DateTimeHelper
+import dev.quintero.nexus.feature.cardio.CardioActivityEntity
+import dev.quintero.nexus.feature.cardio.CardioDailyStepsEntity
+import dev.quintero.nexus.feature.cardio.CardioDao
+import dev.quintero.nexus.feature.cardio.CardioGoalProfileEntity
 import dev.quintero.nexus.feature.exams.ExamDao
 import dev.quintero.nexus.feature.exams.ExamDateEntity
 import dev.quintero.nexus.feature.finance.FinanceDao
@@ -52,9 +56,12 @@ import dev.quintero.nexus.feature.workout.WorkoutSessionEntity
         FinanceExpenseEntity::class,
         FinanceSubscriptionEntity::class,
         UsageAppRuleEntity::class,
-        UsageDailySnapshotEntity::class
+        UsageDailySnapshotEntity::class,
+        CardioGoalProfileEntity::class,
+        CardioDailyStepsEntity::class,
+        CardioActivityEntity::class
     ],
-    version = 10,
+    version = 11,
     exportSchema = false
 )
 abstract class NexusDatabase : RoomDatabase() {
@@ -68,6 +75,7 @@ abstract class NexusDatabase : RoomDatabase() {
     abstract fun vaultDao(): VaultDao
     abstract fun financeDao(): FinanceDao
     abstract fun usageDao(): UsageDao
+    abstract fun cardioDao(): CardioDao
 
     companion object {
         @Volatile
@@ -379,6 +387,67 @@ abstract class NexusDatabase : RoomDatabase() {
             }
         }
 
+        internal val MIGRATION_10_11 = object : Migration(10, 11) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `nexus_cardio_profile` (
+                        `id` TEXT NOT NULL PRIMARY KEY,
+                        `dailyStepsGoal` INTEGER NOT NULL,
+                        `weeklyDistanceGoalKm` REAL NOT NULL,
+                        `athleteWeightKg` REAL NOT NULL,
+                        `autoPauseEnabled` INTEGER NOT NULL,
+                        `voiceCuesEnabled` INTEGER NOT NULL,
+                        `updatedAtMillis` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `nexus_cardio_daily_steps` (
+                        `dateIso` TEXT NOT NULL PRIMARY KEY,
+                        `stepsCount` INTEGER NOT NULL,
+                        `distanceMeters` REAL NOT NULL,
+                        `activeKcal` INTEGER NOT NULL,
+                        `avgHeartRateBpm` INTEGER NOT NULL,
+                        `maxHeartRateBpm` INTEGER NOT NULL,
+                        `latestHeartRateBpm` INTEGER NOT NULL,
+                        `sourceLabel` TEXT NOT NULL,
+                        `updatedAtMillis` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `nexus_cardio_activities` (
+                        `id` TEXT NOT NULL PRIMARY KEY,
+                        `externalSyncId` TEXT NOT NULL,
+                        `title` TEXT NOT NULL,
+                        `sportType` TEXT NOT NULL,
+                        `sourceType` TEXT NOT NULL,
+                        `dateIso` TEXT NOT NULL,
+                        `startTimeMillis` INTEGER NOT NULL,
+                        `endTimeMillis` INTEGER NOT NULL,
+                        `movingDurationMs` INTEGER NOT NULL,
+                        `elapsedDurationMs` INTEGER NOT NULL,
+                        `distanceMeters` REAL NOT NULL,
+                        `elevationGainMeters` REAL NOT NULL,
+                        `elevationLossMeters` REAL NOT NULL,
+                        `caloriesKcal` INTEGER NOT NULL,
+                        `stepsCount` INTEGER NOT NULL,
+                        `avgHeartRateBpm` INTEGER NOT NULL,
+                        `maxHeartRateBpm` INTEGER NOT NULL,
+                        `maxSpeedMps` REAL NOT NULL,
+                        `trackPointsJson` TEXT NOT NULL,
+                        `splitsJson` TEXT NOT NULL,
+                        `notes` TEXT NOT NULL,
+                        `updatedAtMillis` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
         fun getInstance(context: Context): NexusDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -395,7 +464,8 @@ abstract class NexusDatabase : RoomDatabase() {
                         MIGRATION_6_7,
                         MIGRATION_7_8,
                         MIGRATION_8_9,
-                        MIGRATION_9_10
+                        MIGRATION_9_10,
+                        MIGRATION_10_11
                     )
                     .build()
                 INSTANCE = instance

@@ -32,6 +32,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.outlined.DirectionsRun
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.CloudDone
 import androidx.compose.material.icons.outlined.CloudOff
@@ -82,6 +83,8 @@ import androidx.compose.ui.unit.sp
 import dev.quintero.nexus.R
 import dev.quintero.nexus.core.design.ArcReactorCyan
 import dev.quintero.nexus.core.design.CalendarImportedPurple
+import dev.quintero.nexus.core.design.CardioOrangeContainer
+import dev.quintero.nexus.core.design.CardioOrangeSoft
 import dev.quintero.nexus.core.design.ConflictWarningRed
 import dev.quintero.nexus.core.design.DoomEmerald
 import dev.quintero.nexus.core.design.DoomEmeraldContainer
@@ -119,6 +122,9 @@ import dev.quintero.nexus.core.design.VaultVioletContainer
 import dev.quintero.nexus.core.design.VaultVioletSoft
 import dev.quintero.nexus.core.design.WorkoutTealSoft
 import dev.quintero.nexus.core.util.DateTimeHelper
+import dev.quintero.nexus.feature.cardio.CardioTrackEngine
+import dev.quintero.nexus.feature.cardio.CardioUiState
+import dev.quintero.nexus.feature.cardio.LiveRecordingStatus
 import dev.quintero.nexus.feature.exams.ExamUrgencyTier
 import dev.quintero.nexus.feature.exams.ExamsUiState
 import dev.quintero.nexus.feature.finance.FinanceDomainHelper
@@ -151,7 +157,8 @@ enum class MisCosasModule {
     FECHAS,
     BOVEDA,
     FINANZAS,
-    USO
+    USO,
+    CARDIO
 }
 
 private data class HubModuleCardSpec(
@@ -273,7 +280,8 @@ fun MisCosasHubScreen(
     examsUiState: ExamsUiState = ExamsUiState(),
     vaultUiState: VaultUiState = VaultUiState(),
     financeUiState: FinanceUiState = FinanceUiState(),
-    usageUiState: UsageUiState = UsageUiState()
+    usageUiState: UsageUiState = UsageUiState(),
+    cardioUiState: CardioUiState = CardioUiState()
 ) {
     val todayHuman = DateTimeHelper.formatFullDayShortEs(DateTimeHelper.todayIso())
     val uniLive = remember { UniversityScheduleRepository.resolveLiveStatus() }
@@ -393,7 +401,33 @@ fun MisCosasHubScreen(
         )
     )
 
+    val cardioSubtitle = when {
+        cardioUiState.liveState.status != LiveRecordingStatus.IDLE ->
+            "En vivo · ${CardioTrackEngine.formatDistanceKm(cardioUiState.liveState.distanceMeters)} · ${CardioTrackEngine.formatChrono(cardioUiState.liveState.movingDurationMs)}"
+        cardioUiState.todaySteps.stepsCount > 0 ->
+            "${CardioTrackEngine.formatSteps(cardioUiState.todaySteps.stepsCount)} pasos hoy · ${CardioTrackEngine.formatDistanceKm(cardioUiState.weekDistanceMeters)} sem."
+        else -> "Rutas GPS estilo Strava, GPX y Xiaomi Watch 2"
+    }
+    val cardioBadge = when {
+        cardioUiState.liveState.status != LiveRecordingStatus.IDLE -> "EN VIVO"
+        cardioUiState.todaySteps.stepsCount > 0 -> "${cardioUiState.stepsGoalPercent}% PASOS"
+        cardioUiState.allActivities.isNotEmpty() -> "${cardioUiState.allActivities.size} RUTAS"
+        else -> "GPS / HC"
+    }
+
     val healthGroupCards = listOf(
+        HubModuleCardSpec(
+            code = "M-11",
+            factionTag = "STARK GPS / WATCH",
+            module = MisCosasModule.CARDIO,
+            title = "Cardio y rutas",
+            subtitle = cardioSubtitle,
+            metaBadge = cardioBadge,
+            icon = Icons.AutoMirrored.Outlined.DirectionsRun,
+            accentColor = CardioOrangeSoft,
+            bubbleColor = CardioOrangeContainer,
+            testTag = "hub_card_cardio"
+        ),
         HubModuleCardSpec(
             code = "M-05",
             factionTag = "IRON POWER",
@@ -571,7 +605,7 @@ fun MisCosasHubScreen(
                                         border = BorderStroke(1.dp, DoomEmerald.copy(alpha = 0.5f))
                                     ) {
                                         Text(
-                                            text = "v4.0",
+                                            text = "v4.2",
                                             style = MaterialTheme.typography.labelSmall.copy(
                                                 fontFamily = JetBrainsMonoFontFamily,
                                                 fontSize = 9.5.sp,
@@ -583,7 +617,7 @@ fun MisCosasHubScreen(
                                     }
                                 }
                                 Text(
-                                    text = "Centro de mando · 10 módulos E2EE",
+                                    text = "Centro de mando · 11 módulos E2EE",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = TextMutedSlate
                                 )
@@ -769,6 +803,26 @@ fun MisCosasHubScreen(
                             accentColor = ArcReactorCyan,
                             icon = Icons.Outlined.HourglassBottom,
                             module = MisCosasModule.USO
+                        ),
+                        HubPagerSlide(
+                            sectorLabel = "GPS // CARDIO & RELOJ",
+                            moduleTitle = "Cardio y rutas",
+                            heroValue = if (cardioUiState.todaySteps.stepsCount > 0) {
+                                CardioTrackEngine.formatSteps(cardioUiState.todaySteps.stepsCount)
+                            } else {
+                                CardioTrackEngine.formatDistanceKmValueOnly(cardioUiState.weekDistanceMeters)
+                            },
+                            heroUnit = if (cardioUiState.todaySteps.stepsCount > 0) "PASOS HOY" else "KM SEMANA",
+                            detailLine = if (cardioUiState.hasHealthPermissions) {
+                                "${cardioUiState.todaySteps.sourceLabel.ifBlank { "Xiaomi Watch 2" }} · ${CardioTrackEngine.formatDistanceKm(cardioUiState.todaySteps.distanceMeters)} hoy"
+                            } else {
+                                "Grabador GPS en vivo · Mapa oscuro · GPX + Xiaomi Watch 2"
+                            },
+                            secondaryLine = "${cardioUiState.allActivities.size} rutas registradas · ${CardioTrackEngine.formatDistanceKm(cardioUiState.weekDistanceMeters)} esta semana",
+                            progressFraction = (cardioUiState.stepsGoalPercent / 100f).coerceIn(0f, 1f),
+                            accentColor = CardioOrangeSoft,
+                            icon = Icons.AutoMirrored.Outlined.DirectionsRun,
+                            module = MisCosasModule.CARDIO
                         )
                     )
 

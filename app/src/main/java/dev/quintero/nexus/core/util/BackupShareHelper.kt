@@ -51,4 +51,32 @@ object BackupShareHelper {
         }
         context.startActivity(chooser)
     }
+
+    fun shareGpxFile(
+        context: Context,
+        fileName: String,
+        gpxContent: String,
+        chooserTitle: String,
+        subject: String
+    ): Result<Unit> = runCatching {
+        val backupsDir = File(context.cacheDir, "backups").apply { mkdirs() }
+        val file = File(backupsDir, fileName)
+        file.writeText(gpxContent, Charsets.UTF_8)
+
+        val uri = FileProvider.getUriForFile(
+            context,
+            "${context.packageName}.fileprovider",
+            file
+        )
+        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "application/gpx+xml"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            putExtra(Intent.EXTRA_SUBJECT, subject)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        val chooser = Intent.createChooser(sendIntent, chooserTitle).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(chooser)
+    }
 }
