@@ -143,6 +143,7 @@ import dev.quintero.nexus.core.design.ElectricIndigoBright
 import dev.quintero.nexus.core.design.EnfoqueCoralSoft
 import dev.quintero.nexus.core.design.MinimalHairline
 import dev.quintero.nexus.core.design.MoonlightCyan
+import dev.quintero.nexus.core.design.NexusIcons
 import dev.quintero.nexus.core.design.NexusModuleTopBar
 import dev.quintero.nexus.core.design.NightBgDeep
 import dev.quintero.nexus.core.design.NightCardElevated
@@ -422,7 +423,7 @@ private fun NutritionTopBar(
     NexusModuleTopBar(
         title = "Nutrición",
         subtitle = "Escáner QR/EAN · Visión IA · Macros",
-        icon = Icons.Outlined.Restaurant,
+        icon = NexusIcons.Nutrition,
         accentColor = NocturnalAmber,
         iconContainerColor = NocturnalAmberContainer,
         onBackToHub = onBackToHub,

@@ -45,10 +45,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /**
- * Chamfered armor-plate shape (top-right and bottom-left diagonal cuts) using native CutCornerShape.
+ * Subtle Stark armor chamfer shape for hero HUD surfaces.
  */
 @Composable
-fun rememberArmorShape(chamfer: Dp = 12.dp): Shape =
+fun rememberArmorShape(chamfer: Dp = 10.dp): Shape =
     remember(chamfer) {
         CutCornerShape(
             topStart = 4.dp,
@@ -59,7 +59,57 @@ fun rememberArmorShape(chamfer: Dp = 12.dp): Shape =
     }
 
 /**
- * Lightweight Stark x Doom HUD grid + soft radial glows backdrop.
+ * Minimalist Stark Obsidian icon badge: matte titanium frame with hairline metallic border
+ * and a crisp single-stroke icon tinted cleanly without loud saturated fills.
+ */
+@Composable
+fun NexusMinimalIconBadge(
+    icon: ImageVector,
+    accentColor: Color,
+    modifier: Modifier = Modifier,
+    containerSize: Dp = 38.dp,
+    iconSize: Dp = 19.dp,
+    cornerRadius: Dp = 11.dp,
+    contentDescription: String? = null
+) {
+    val shape = RoundedCornerShape(cornerRadius)
+    Box(
+        modifier = modifier
+            .size(containerSize)
+            .clip(shape)
+            .background(
+                Brush.linearGradient(
+                    colors = listOf(
+                        accentColor.copy(alpha = 0.10f),
+                        ObsidianGlass
+                    )
+                )
+            )
+            .border(
+                width = 0.85.dp,
+                brush = Brush.linearGradient(
+                    colors = listOf(
+                        accentColor.copy(alpha = 0.34f),
+                        NightGlassHighlight.copy(alpha = 0.55f),
+                        MinimalHairline
+                    )
+                ),
+                shape = shape
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = accentColor.copy(alpha = 0.94f),
+            modifier = Modifier.size(iconSize)
+        )
+    }
+}
+
+/**
+ * Minimalist Stark Obsidian HUD backdrop: deep OLED base, ultra-subtle Arc atmospheric glow,
+ * and clean precision dot-matrix coordinates (zero visual clutter).
  */
 @Composable
 fun NexusHudBackdrop(modifier: Modifier = Modifier) {
@@ -67,46 +117,48 @@ fun NexusHudBackdrop(modifier: Modifier = Modifier) {
         drawRect(color = NightBgDeep)
         if (size.width <= 1f || size.height <= 1f) return@Canvas
 
-        // Subtle Latveria emerald top-left glow & Stark crimson bottom-right glow
-        val emeraldRadius = (size.maxDimension * 0.45f).coerceAtLeast(1f)
-        val crimsonRadius = (size.maxDimension * 0.42f).coerceAtLeast(1f)
+        // Very subtle top Arc atmosphere + titanium vignette
+        val topGlowRadius = (size.maxDimension * 0.48f).coerceAtLeast(1f)
         drawCircle(
             brush = Brush.radialGradient(
-                colors = listOf(DoomEmerald.copy(alpha = 0.08f), Color.Transparent),
-                center = Offset(size.width * 0.14f, size.height * 0.10f),
-                radius = emeraldRadius
+                colors = listOf(ArcReactorCyan.copy(alpha = 0.048f), Color.Transparent),
+                center = Offset(size.width * 0.82f, size.height * 0.05f),
+                radius = topGlowRadius
             ),
-            radius = emeraldRadius,
-            center = Offset(size.width * 0.14f, size.height * 0.10f)
-        )
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(StarkCrimson.copy(alpha = 0.07f), Color.Transparent),
-                center = Offset(size.width * 0.88f, size.height * 0.88f),
-                radius = crimsonRadius
-            ),
-            radius = crimsonRadius,
-            center = Offset(size.width * 0.88f, size.height * 0.88f)
+            radius = topGlowRadius,
+            center = Offset(size.width * 0.82f, size.height * 0.05f)
         )
 
-        // Lightweight tactical HUD coordinate grid
-        val step = 34.dp.toPx()
-        val lineColor = Color.White.copy(alpha = 0.022f)
-        var x = step
-        while (x < size.width) {
-            drawLine(color = lineColor, start = Offset(x, 0f), end = Offset(x, size.height), strokeWidth = 0.7f)
-            x += step
-        }
+        val bottomGlowRadius = (size.maxDimension * 0.40f).coerceAtLeast(1f)
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(StarkGold.copy(alpha = 0.025f), Color.Transparent),
+                center = Offset(size.width * 0.12f, size.height * 0.92f),
+                radius = bottomGlowRadius
+            ),
+            radius = bottomGlowRadius,
+            center = Offset(size.width * 0.12f, size.height * 0.92f)
+        )
+
+        // Minimalist HUD precision dot-matrix
+        val step = 28.dp.toPx()
+        val dotRadius = 0.8.dp.toPx()
+        val dotColor = Color.White.copy(alpha = 0.045f)
         var y = step
         while (y < size.height) {
-            drawLine(color = lineColor, start = Offset(0f, y), end = Offset(size.width, y), strokeWidth = 0.7f)
+            var x = step
+            while (x < size.width) {
+                drawCircle(color = dotColor, radius = dotRadius, center = Offset(x, y))
+                x += step
+            }
             y += step
         }
     }
 }
 
 /**
- * Unified Stark x Doom tactical top header shared across all 9 Nexus modules.
+ * Unified minimalist Stark Obsidian top header shared across all 11 Nexus modules.
+ * Clean single-accent hairline below the bar (no multi-color gradient noise).
  */
 @Composable
 fun NexusModuleTopBar(
@@ -114,7 +166,7 @@ fun NexusModuleTopBar(
     subtitle: String,
     icon: ImageVector,
     accentColor: Color,
-    iconContainerColor: Color,
+    @Suppress("UNUSED_PARAMETER") iconContainerColor: Color,
     onBackToHub: () -> Unit,
     modifier: Modifier = Modifier,
     backTestTag: String? = null,
@@ -123,7 +175,7 @@ fun NexusModuleTopBar(
     bottomBar: (@Composable () -> Unit)? = null
 ) {
     val backModifier = Modifier
-        .size(38.dp)
+        .size(36.dp)
         .let { if (!backTestTag.isNullOrBlank()) it.testTag(backTestTag) else it }
 
     Surface(
@@ -138,14 +190,14 @@ fun NexusModuleTopBar(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 11.dp),
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Surface(
                     onClick = onBackToHub,
-                    shape = RoundedCornerShape(11.dp),
-                    color = NightCardSurface,
-                    border = BorderStroke(1.dp, NightGlassHighlight),
+                    shape = RoundedCornerShape(10.dp),
+                    color = ObsidianGlass,
+                    border = BorderStroke(0.85.dp, MinimalHairline),
                     modifier = backModifier
                 ) {
                     Box(contentAlignment = Alignment.Center) {
@@ -153,41 +205,30 @@ fun NexusModuleTopBar(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = backContentDescription,
                             tint = TextStarlight,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(17.dp)
                         )
                     }
                 }
 
-                Spacer(modifier = Modifier.width(12.dp))
+                Spacer(modifier = Modifier.width(10.dp))
 
-                Box(
-                    modifier = Modifier
-                        .size(36.dp)
-                        .clip(RoundedCornerShape(11.dp))
-                        .background(iconContainerColor)
-                        .border(
-                            width = 1.dp,
-                            brush = Brush.linearGradient(
-                                listOf(accentColor.copy(alpha = 0.65f), StarkGold.copy(alpha = 0.35f))
-                            ),
-                            shape = RoundedCornerShape(11.dp)
-                        ),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        tint = accentColor,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
+                NexusMinimalIconBadge(
+                    icon = icon,
+                    accentColor = accentColor,
+                    containerSize = 34.dp,
+                    iconSize = 17.dp,
+                    cornerRadius = 10.dp
+                )
 
                 Spacer(modifier = Modifier.width(10.dp))
 
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = title,
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = (-0.15).sp
+                        ),
                         color = TextMoonlight,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -195,7 +236,7 @@ fun NexusModuleTopBar(
                     if (subtitle.isNotBlank()) {
                         Text(
                             text = subtitle,
-                            style = MaterialTheme.typography.labelSmall,
+                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
                             color = TextMutedSlate,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -214,18 +255,19 @@ fun NexusModuleTopBar(
 
             bottomBar?.invoke()
 
+            // Crisp single-accent titanium hairline
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(1.5.dp)
+                    .height(1.dp)
                     .background(
                         Brush.horizontalGradient(
                             colors = listOf(
-                                Color.Transparent,
-                                DoomEmerald.copy(alpha = 0.55f),
-                                accentColor.copy(alpha = 0.8f),
-                                StarkGold.copy(alpha = 0.55f),
-                                Color.Transparent
+                                MinimalHairline.copy(alpha = 0.45f),
+                                MinimalHairline,
+                                accentColor.copy(alpha = 0.55f),
+                                MinimalHairline,
+                                MinimalHairline.copy(alpha = 0.45f)
                             )
                         )
                     )
@@ -235,48 +277,65 @@ fun NexusModuleTopBar(
 }
 
 /**
- * Tactical HUD section divider with metallic gradient hairline.
+ * Clean minimalist editorial section divider with micro titanium-accent bar.
  */
 @Composable
 fun NexusSectionHeader(
     title: String,
     trailingText: String? = null,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    accentColor: Color = TitaniumSilver.copy(alpha = 0.65f)
 ) {
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(top = 4.dp),
+            .padding(top = 6.dp, bottom = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Text(
-            text = "// ${title.uppercase()}",
-            style = MaterialTheme.typography.labelSmall.copy(
-                fontFamily = JetBrainsMonoFontFamily,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 1.1.sp
-            ),
-            color = StarkGold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(2.5.dp)
+                    .height(11.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(accentColor)
+            )
+            Text(
+                text = title.uppercase(),
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontFamily = JetBrainsMonoFontFamily,
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 1.4.sp
+                ),
+                color = TextStarlight.copy(alpha = 0.78f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
         Box(
             modifier = Modifier
                 .weight(1f)
-                .padding(horizontal = 10.dp)
-                .height(1.dp)
+                .padding(horizontal = 12.dp)
+                .height(0.85.dp)
                 .background(
                     Brush.horizontalGradient(
-                        listOf(StarkGold.copy(alpha = 0.4f), DoomEmerald.copy(alpha = 0.18f), Color.Transparent)
+                        listOf(MinimalHairline, Color.Transparent)
                     )
                 )
         )
         if (!trailingText.isNullOrBlank()) {
             Text(
                 text = trailingText,
-                style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
-                color = TextMutedSlate,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontFamily = JetBrainsMonoFontFamily,
+                    fontSize = 10.sp
+                ),
+                color = TextMutedSlate.copy(alpha = 0.85f),
                 maxLines = 1
             )
         }
@@ -284,24 +343,24 @@ fun NexusSectionHeader(
 }
 
 /**
- * Armored elevated card with chamfered cut and subtle Stark/Doom border.
+ * Minimalist elevated Obsidian card with crisp single-accent metallic hairline border.
  */
 @Composable
 fun NexusAccentCard(
     accentColor: Color,
     modifier: Modifier = Modifier,
-    shape: Shape = rememberArmorShape(12.dp),
+    shape: Shape = RoundedCornerShape(16.dp),
     containerColor: Color = NightCardSurface,
     onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val border = BorderStroke(
-        width = 1.dp,
+        width = 0.85.dp,
         brush = Brush.linearGradient(
             colors = listOf(
-                accentColor.copy(alpha = 0.40f),
-                NightGlassHighlight,
-                DoomEmerald.copy(alpha = 0.18f)
+                accentColor.copy(alpha = 0.30f),
+                NightGlassHighlight.copy(alpha = 0.70f),
+                MinimalHairline.copy(alpha = 0.55f)
             )
         )
     )
@@ -328,7 +387,7 @@ fun NexusAccentCard(
 }
 
 /**
- * Compact KPI tile used in module top strips with chamfered edge, aligned mono value and icon badge.
+ * Minimalist KPI tile with clean monochrome legibility and restrained single-dot accent.
  */
 @Composable
 fun NexusKpiTile(
@@ -340,41 +399,52 @@ fun NexusKpiTile(
     icon: ImageVector? = null,
     onClick: (() -> Unit)? = null
 ) {
-    val armorShape = rememberArmorShape(9.dp)
+    val tileShape = RoundedCornerShape(14.dp)
     val border = BorderStroke(
-        width = 1.dp,
+        width = 0.85.dp,
         brush = Brush.linearGradient(
-            listOf(accentColor.copy(alpha = 0.36f), MinimalHairline)
+            listOf(accentColor.copy(alpha = 0.26f), MinimalHairline)
         )
     )
     val content: @Composable () -> Unit = {
         Column(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 11.dp),
-            verticalArrangement = Arrangement.spacedBy(3.dp)
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text(
-                    text = label.uppercase(),
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontFamily = JetBrainsMonoFontFamily,
-                        fontSize = 9.sp,
-                        letterSpacing = 0.8.sp,
-                        fontWeight = FontWeight.SemiBold
-                    ),
-                    color = TextMutedSlate,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
                     modifier = Modifier.weight(1f)
-                )
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(5.dp)
+                            .clip(CircleShape)
+                            .background(accentColor.copy(alpha = 0.88f))
+                    )
+                    Text(
+                        text = label.uppercase(),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontSize = 9.sp,
+                            letterSpacing = 0.8.sp,
+                            fontWeight = FontWeight.SemiBold
+                        ),
+                        color = TextMutedSlate,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
                 if (icon != null) {
                     Icon(
                         imageVector = icon,
                         contentDescription = null,
-                        tint = accentColor.copy(alpha = 0.88f),
+                        tint = accentColor.copy(alpha = 0.78f),
                         modifier = Modifier.size(13.dp)
                     )
                 }
@@ -385,14 +455,14 @@ fun NexusKpiTile(
                     fontFamily = JetBrainsMonoFontFamily,
                     fontWeight = FontWeight.Bold
                 ),
-                color = accentColor,
+                color = TextMoonlight,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.labelSmall,
-                color = TextStarlight.copy(alpha = 0.82f),
+                color = TextMutedSlate,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -402,7 +472,7 @@ fun NexusKpiTile(
     if (onClick != null) {
         Surface(
             onClick = onClick,
-            shape = armorShape,
+            shape = tileShape,
             color = NightSubtleElevated,
             border = border,
             modifier = modifier
@@ -411,7 +481,7 @@ fun NexusKpiTile(
         }
     } else {
         Surface(
-            shape = armorShape,
+            shape = tileShape,
             color = NightSubtleElevated,
             border = border,
             modifier = modifier

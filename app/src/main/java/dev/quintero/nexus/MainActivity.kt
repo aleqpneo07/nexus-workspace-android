@@ -89,6 +89,7 @@ import dev.quintero.nexus.core.design.ElectricIndigo
 import dev.quintero.nexus.core.design.ElectricIndigoBright
 import dev.quintero.nexus.core.design.ElectricIndigoContainer
 import dev.quintero.nexus.core.design.MinimalHairline
+import dev.quintero.nexus.core.design.NexusIcons
 import dev.quintero.nexus.core.design.NexusModuleTopBar
 import dev.quintero.nexus.core.design.NexusTheme
 import dev.quintero.nexus.core.design.NightBgDeep
@@ -569,7 +570,7 @@ private fun NightPlannerTopBar(
     NexusModuleTopBar(
         title = "Night Planner",
         subtitle = "Tareas · Agenda · Calendar",
-        icon = Icons.Outlined.TaskAlt,
+        icon = NexusIcons.Planner,
         accentColor = ElectricIndigoBright,
         iconContainerColor = ElectricIndigoContainer,
         onBackToHub = onBackToHub,

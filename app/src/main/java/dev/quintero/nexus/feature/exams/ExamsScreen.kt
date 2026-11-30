@@ -98,6 +98,7 @@ import dev.quintero.nexus.core.design.ExamLimeSoft
 import dev.quintero.nexus.core.design.JetBrainsMonoFontFamily
 import dev.quintero.nexus.core.design.MinimalHairline
 import dev.quintero.nexus.core.design.MoonlightCyan
+import dev.quintero.nexus.core.design.NexusIcons
 import dev.quintero.nexus.core.design.NexusModuleTopBar
 import dev.quintero.nexus.core.design.NightBgDeep
 import dev.quintero.nexus.core.design.NightBgSurface
@@ -175,7 +176,7 @@ fun ExamsModuleScreen(
             NexusModuleTopBar(
                 title = "Fechas",
                 subtitle = "Exámenes, entregas y cuenta atrás",
-                icon = Icons.Outlined.Event,
+                icon = NexusIcons.Exams,
                 accentColor = ExamLimeSoft,
                 iconContainerColor = ExamLimeContainer,
                 onBackToHub = onBackToHub,

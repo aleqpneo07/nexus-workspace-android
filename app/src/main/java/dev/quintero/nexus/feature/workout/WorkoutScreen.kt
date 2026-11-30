@@ -115,6 +115,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.quintero.nexus.core.design.ConflictWarningRed
 import dev.quintero.nexus.core.design.JetBrainsMonoFontFamily
 import dev.quintero.nexus.core.design.MinimalHairline
+import dev.quintero.nexus.core.design.NexusIcons
 import dev.quintero.nexus.core.design.NexusModuleTopBar
 import dev.quintero.nexus.core.design.NightBgDeep
 import dev.quintero.nexus.core.design.NightBgSurface
@@ -475,7 +476,7 @@ private fun WorkoutTopHeader(
     NexusModuleTopBar(
         title = "Entreno",
         subtitle = DateTimeHelper.formatHumanDateEs(DateTimeHelper.todayIso()),
-        icon = Icons.Outlined.FitnessCenter,
+        icon = NexusIcons.Workout,
         accentColor = WorkoutTealSoft,
         iconContainerColor = WorkoutTealSoft.copy(alpha = 0.14f),
         onBackToHub = onBackToHub,

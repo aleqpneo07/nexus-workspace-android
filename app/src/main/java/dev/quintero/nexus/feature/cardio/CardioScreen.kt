@@ -131,6 +131,7 @@ import dev.quintero.nexus.core.design.MoonlightCyan
 import dev.quintero.nexus.core.design.NexusAccentCard
 import dev.quintero.nexus.core.design.NexusHudBackdrop
 import dev.quintero.nexus.core.design.NexusKpiTile
+import dev.quintero.nexus.core.design.NexusIcons
 import dev.quintero.nexus.core.design.NexusModuleTopBar
 import dev.quintero.nexus.core.design.NexusSectionHeader
 import dev.quintero.nexus.core.design.NightBgDeep
@@ -306,7 +307,7 @@ fun CardioModuleScreen(
             NexusModuleTopBar(
                 title = "Cardio y Rutas",
                 subtitle = "GPS estilo Strava · Xiaomi Watch 2 · GPX",
-                icon = Icons.AutoMirrored.Outlined.DirectionsRun,
+                icon = NexusIcons.Cardio,
                 accentColor = CardioOrangeSoft,
                 iconContainerColor = CardioOrangeContainer,
                 onBackToHub = onBackToHub,

@@ -129,6 +129,7 @@ import dev.quintero.nexus.core.design.EnfoqueCoralContainer
 import dev.quintero.nexus.core.design.EnfoqueCoralSoft
 import dev.quintero.nexus.core.design.MinimalHairline
 import dev.quintero.nexus.core.design.MoonlightCyan
+import dev.quintero.nexus.core.design.NexusIcons
 import dev.quintero.nexus.core.design.NexusModuleTopBar
 import dev.quintero.nexus.core.design.NightBgDeep
 import dev.quintero.nexus.core.design.NightBgSurface
@@ -419,7 +420,7 @@ private fun EnfoqueTopBar(
     NexusModuleTopBar(
         title = "Enfoque",
         subtitle = "$activeCount activas · $averageProgress% progreso",
-        icon = Icons.Outlined.DonutLarge,
+        icon = NexusIcons.Focus,
         accentColor = EnfoqueCoralSoft,
         iconContainerColor = EnfoqueCoralContainer,
         onBackToHub = onBackToHub,

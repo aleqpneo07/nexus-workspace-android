@@ -103,6 +103,7 @@ import dev.quintero.nexus.core.design.EnfoqueCoralSoft
 import dev.quintero.nexus.core.design.JetBrainsMonoFontFamily
 import dev.quintero.nexus.core.design.MinimalHairline
 import dev.quintero.nexus.core.design.MoonlightCyan
+import dev.quintero.nexus.core.design.NexusIcons
 import dev.quintero.nexus.core.design.NexusModuleTopBar
 import dev.quintero.nexus.core.design.NightBgDeep
 import dev.quintero.nexus.core.design.NightBgSurface
@@ -407,7 +408,7 @@ private fun BodyProgressTopHeader(
     NexusModuleTopBar(
         title = "Progreso físico",
         subtitle = "${profile.athleteName} · $heightStr · ${profile.scaleModel}",
-        icon = Icons.Outlined.MonitorWeight,
+        icon = NexusIcons.BodyProgress,
         accentColor = SyncSuccessGreen,
         iconContainerColor = SyncSuccessGreen.copy(alpha = 0.14f),
         onBackToHub = onBackToHub,

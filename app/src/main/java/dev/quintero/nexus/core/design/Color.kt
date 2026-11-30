@@ -2,12 +2,14 @@ package dev.quintero.nexus.core.design
 
 import androidx.compose.ui.graphics.Color
 
-// Nocturnal Studio Palette
-val NightBgDeep = Color(0xFF0D0F14)
-val NightBgSurface = Color(0xFF141720)
-val NightCardSurface = Color(0xFF1A1E29)
-val NightCardElevated = Color(0xFF222736)
-val NightBorderSubtle = Color(0xFF2C3242)
+// Obsidian x Titanium Nocturnal Palette
+val NightBgDeep = Color(0xFF0A0C10)
+val NightBgSurface = Color(0xFF10131A)
+val NightCardSurface = Color(0xFF151923)
+val NightCardElevated = Color(0xFF1C2230)
+val NightBorderSubtle = Color(0xFF272E3E)
+val ObsidianGlass = Color(0xFF131722)
+val TitaniumSilver = Color(0xFFD8E0EC)
 
 // Primary & Secondary Accents
 val ElectricIndigo = Color(0xFF6E7BF5)
@@ -53,16 +55,17 @@ val VaultVioletSoft = Color(0xFFB497FF)
 val VaultVioletContainer = Color(0xFF1F1933)
 val FinanceEmeraldSoft = Color(0xFF4ADE80)
 val FinanceEmeraldContainer = Color(0xFF12261C)
-val MinimalHairline = Color(0xFF232836)
-val NightGlassHighlight = Color(0xFF262D3F)
-val NightSubtleElevated = Color(0xFF171B26)
+val MinimalHairline = Color(0xFF212735)
+val NightGlassHighlight = Color(0xFF2A3244)
+val NightSubtleElevated = Color(0xFF121620)
 
-// Stark x Doom Tactical HUD Accents
-val StarkGold = Color(0xFFF0B949)
-val StarkGoldContainer = Color(0xFF2B210B)
-val StarkCrimson = Color(0xFFE0484D)
-val DoomEmerald = Color(0xFF2AD67A)
-val DoomEmeraldContainer = Color(0xFF0E2619)
-val ArcReactorCyan = Color(0xFF38BDF8)
-val CardioOrangeSoft = Color(0xFFFF7A45)
-val CardioOrangeContainer = Color(0xFF2B1812)
+// Stark x Doom Tactical HUD Accents (refined for minimalist OLED balance)
+val StarkGold = Color(0xFFE5B85B)
+val StarkGoldMuted = Color(0xFFCFA555)
+val StarkGoldContainer = Color(0xFF241D0E)
+val StarkCrimson = Color(0xFFE05258)
+val DoomEmerald = Color(0xFF34D38B)
+val DoomEmeraldContainer = Color(0xFF0F221A)
+val ArcReactorCyan = Color(0xFF52C2F7)
+val CardioOrangeSoft = Color(0xFFF58250)
+val CardioOrangeContainer = Color(0xFF251712)

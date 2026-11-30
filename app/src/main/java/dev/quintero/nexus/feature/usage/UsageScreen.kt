@@ -104,6 +104,7 @@ import dev.quintero.nexus.core.design.MoonlightCyanContainer
 import dev.quintero.nexus.core.design.NexusAccentCard
 import dev.quintero.nexus.core.design.NexusHudBackdrop
 import dev.quintero.nexus.core.design.NexusKpiTile
+import dev.quintero.nexus.core.design.NexusIcons
 import dev.quintero.nexus.core.design.NexusModuleTopBar
 import dev.quintero.nexus.core.design.NexusSectionHeader
 import dev.quintero.nexus.core.design.NightBgDeep
@@ -199,7 +200,7 @@ fun UsageModuleScreen(
             NexusModuleTopBar(
                 title = "Tiempo de uso",
                 subtitle = "Bienestar digital, límites diarios y telemetría",
-                icon = Icons.Outlined.HourglassBottom,
+                icon = NexusIcons.Usage,
                 accentColor = ArcReactorCyan,
                 iconContainerColor = MoonlightCyanContainer,
                 onBackToHub = onBackToHub,

@@ -102,6 +102,7 @@ import dev.quintero.nexus.core.design.JetBrainsMonoFontFamily
 import dev.quintero.nexus.core.design.MinimalHairline
 import dev.quintero.nexus.core.design.MoonlightCyan
 import dev.quintero.nexus.core.design.NexusKpiTile
+import dev.quintero.nexus.core.design.NexusIcons
 import dev.quintero.nexus.core.design.NexusModuleTopBar
 import dev.quintero.nexus.core.design.NightBgDeep
 import dev.quintero.nexus.core.design.NightCardElevated
@@ -194,7 +195,7 @@ fun VaultModuleScreen(
             NexusModuleTopBar(
                 title = "Bóveda rápida",
                 subtitle = "Comandos, SSH Lab, enlaces y credenciales E2EE",
-                icon = Icons.Outlined.Shield,
+                icon = NexusIcons.Vault,
                 accentColor = VaultVioletSoft,
                 iconContainerColor = VaultVioletContainer,
                 onBackToHub = onBackToHub,

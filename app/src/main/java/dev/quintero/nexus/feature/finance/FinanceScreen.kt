@@ -104,6 +104,7 @@ import dev.quintero.nexus.core.design.JetBrainsMonoFontFamily
 import dev.quintero.nexus.core.design.MinimalHairline
 import dev.quintero.nexus.core.design.MoonlightCyan
 import dev.quintero.nexus.core.design.NexusKpiTile
+import dev.quintero.nexus.core.design.NexusIcons
 import dev.quintero.nexus.core.design.NexusModuleTopBar
 import dev.quintero.nexus.core.design.NightBgDeep
 import dev.quintero.nexus.core.design.NightCardElevated
@@ -195,7 +196,7 @@ fun FinanceModuleScreen(
             NexusModuleTopBar(
                 title = "Gastos y suscripciones",
                 subtitle = "Control mensual, cuotas fijas y presupuesto",
-                icon = Icons.Outlined.AccountBalanceWallet,
+                icon = NexusIcons.Finance,
                 accentColor = FinanceEmeraldSoft,
                 iconContainerColor = FinanceEmeraldContainer,
                 onBackToHub = onBackToHub,
