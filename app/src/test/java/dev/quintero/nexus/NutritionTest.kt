@@ -404,6 +404,65 @@ class NutritionTest {
         assertTrue(result.mergedTombstones.containsKey("m-delete"))
     }
 
+    @Test
+    fun geminiAnalyzer_skipsThoughtPartsParsesItemizedFoodsAndRanksDiscoveredModels() {
+        val analyzer = GeminiPlateAiAnalyzer()
+
+        val responseWithThoughtAndItems = """
+            {
+              "candidates": [
+                {
+                  "content": {
+                    "parts": [
+                      {
+                        "thought": true,
+                        "text": "Veo un plato blanco con 4 filetes de pechuga de pollo a la plancha..."
+                      },
+                      {
+                        "text": "```json\n{\"dishName\":\"Pechuga de pollo a la plancha con patata cocida\",\"visualDescription\":\"Plato blanco con 4 filetes de pechuga de pollo dorados a la plancha y un plato aparte con patata cocida en trozos.\",\"estimatedTotalGrams\":340,\"totalCalories\":435,\"proteinGrams\":52,\"carbsGrams\":32,\"fatGrams\":9,\"confidencePercent\":92,\"items\":[{\"name\":\"Filetes de pechuga de pollo a la plancha\",\"quantityLabel\":\"4 filetes medianos\",\"estimatedGrams\":220,\"calories\":330,\"proteinGrams\":49,\"carbsGrams\":0,\"fatGrams\":8},{\"name\":\"Patata cocida\",\"quantityLabel\":\"1 ración pequeña\",\"estimatedGrams\":120,\"calories\":105,\"proteinGrams\":3,\"carbsGrams\":32,\"fatGrams\":1}],\"confidenceNote\":\"Estimación visual de pechuga sin rebozar.\"}\n```"
+                      }
+                    ]
+                  }
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val parsed = analyzer.parseGeminiGenerateContentResponse(
+            rawResponseJson = responseWithThoughtAndItems,
+            modelUsed = "gemini-3.5-flash-lite"
+        )
+        assertNotNull(parsed)
+        assertEquals("Pechuga de pollo a la plancha con patata cocida", parsed?.dishName)
+        assertTrue(parsed?.visualDescription?.contains("4 filetes") == true)
+        assertEquals("gemini-3.5-flash-lite", parsed?.modelUsed)
+        assertEquals(92, parsed?.confidencePercent)
+        assertEquals(2, parsed?.itemizedFoods?.size)
+        assertEquals("4 filetes medianos", parsed?.itemizedFoods?.first()?.quantityLabel)
+        assertEquals(220, parsed?.itemizedFoods?.first()?.estimatedGrams)
+        assertEquals(2, parsed?.detectedIngredients?.size)
+        assertTrue(parsed?.detectedIngredients?.first()?.contains("4 filetes medianos") == true)
+
+        val modelsJson = """
+            {
+              "models": [
+                { "name": "models/text-embedding-004", "supportedGenerationMethods": ["embedContent"] },
+                { "name": "models/gemini-2.5-flash-preview-tts", "supportedGenerationMethods": ["generateContent"] },
+                { "name": "models/gemini-2.0-flash", "supportedGenerationMethods": ["generateContent"] },
+                { "name": "models/gemini-2.5-flash", "supportedGenerationMethods": ["generateContent"] },
+                { "name": "models/gemini-4-hydrogen", "supportedGenerationMethods": ["generateContent"] },
+                { "name": "models/gemini-3.5-flash-lite", "supportedGenerationMethods": ["generateContent"] }
+              ]
+            }
+        """.trimIndent()
+
+        val ranked = analyzer.rankDiscoveredModelsFromJson(modelsJson)
+        assertFalse(ranked.any { it.contains("embedding") || it.contains("tts") || it.contains("2.0") })
+        assertEquals("gemini-3.5-flash-lite", ranked.first())
+        assertTrue(ranked.contains("gemini-4-hydrogen"))
+        assertTrue(ranked.contains("gemini-2.5-flash"))
+    }
+
     private fun readTableColumns(db: SupportSQLiteDatabase, tableName: String): Map<String, String> {
         val map = linkedMapOf<String, String>()
         db.query("PRAGMA table_info(`$tableName`)").use { cursor ->

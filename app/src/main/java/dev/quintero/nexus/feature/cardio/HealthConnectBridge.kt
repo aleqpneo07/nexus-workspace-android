@@ -12,8 +12,10 @@ import androidx.health.connect.client.records.DistanceRecord
 import androidx.health.connect.client.records.ExerciseRouteResult
 import androidx.health.connect.client.records.ExerciseSessionRecord
 import androidx.health.connect.client.records.HeartRateRecord
+import androidx.health.connect.client.records.RestingHeartRateRecord
 import androidx.health.connect.client.records.StepsRecord
 import androidx.health.connect.client.records.TotalCaloriesBurnedRecord
+import androidx.health.connect.client.records.metadata.DataOrigin
 import androidx.health.connect.client.request.AggregateRequest
 import androidx.health.connect.client.request.ReadRecordsRequest
 import androidx.health.connect.client.time.TimeRangeFilter
@@ -31,7 +33,9 @@ enum class HealthConnectStatus {
 data class HealthConnectSyncReport(
     val dailySteps: List<CardioDailyStepsEntity>,
     val importedWorkouts: List<CardioActivityEntity>,
-    val detectedSourceLabel: String
+    val detectedSourceLabel: String,
+    val filteredToXiaomiOnly: Boolean,
+    val allOriginsCount: Int
 )
 
 object HealthConnectBridge {
@@ -43,6 +47,7 @@ object HealthConnectBridge {
     private val permActiveCal = HealthPermission.getReadPermission(ActiveCaloriesBurnedRecord::class)
     private val permTotalCal = HealthPermission.getReadPermission(TotalCaloriesBurnedRecord::class)
     private val permHeartRate = HealthPermission.getReadPermission(HeartRateRecord::class)
+    private val permRestingHeartRate = HealthPermission.getReadPermission(RestingHeartRateRecord::class)
     private val permExercise = HealthPermission.getReadPermission(ExerciseSessionRecord::class)
 
     val requiredPermissions: Set<String> = setOf(
@@ -51,6 +56,7 @@ object HealthConnectBridge {
         permActiveCal,
         permTotalCal,
         permHeartRate,
+        permRestingHeartRate,
         permExercise
     )
 
@@ -128,13 +134,18 @@ object HealthConnectBridge {
     }
 
     /**
-     * Reads deduplicated daily steps, distance, active kcal, heart rate, and Xiaomi Watch 2
-     * ExerciseSessions from Android Health Connect.
+     * Reads daily steps, distance, active kcal, heart rate, and Xiaomi Watch 2 ExerciseSessions
+     * from Android Health Connect.
+     *
+     * When [preferXiaomiOnly] is true and Xiaomi/Mi Fitness data origins are detected in Health Connect,
+     * aggregation is filtered strictly to Xiaomi/Mi Fitness origins via `dataOriginFilter` so step counts
+     * match Mi Fitness 1:1 instead of double-counting phone sensors / Google Fit.
      */
     suspend fun syncRecentData(
         context: Context,
         daysBack: Int = 7,
-        athleteWeightKg: Double = 75.0
+        athleteWeightKg: Double = 75.0,
+        preferXiaomiOnly: Boolean = true
     ): Result<HealthConnectSyncReport> = runCatching {
         if (checkStatus(context) != HealthConnectStatus.AVAILABLE) {
             error("Health Connect no está disponible en este dispositivo.")
@@ -156,9 +167,31 @@ object HealthConnectBridge {
         val canReadActiveCal = permActiveCal in granted
         val canReadTotalCal = permTotalCal in granted
         val canReadHr = permHeartRate in granted
+        val canReadRestingHr = permRestingHeartRate in granted
         val canReadExercise = permExercise in granted
 
+        // 1. Discover which apps have written Steps / Activity data over the last 7 days
+        val discoveredOrigins = linkedSetOf<DataOrigin>()
+        if (canReadSteps) {
+            val probeStart = today.minusDays(daysBack.toLong()).atStartOfDay(zone).toInstant()
+            val probeAgg = runCatching {
+                client.aggregate(
+                    AggregateRequest(
+                        metrics = setOf(StepsRecord.COUNT_TOTAL),
+                        timeRangeFilter = TimeRangeFilter.between(probeStart, nowInstant)
+                    )
+                )
+            }.getOrNull()
+            probeAgg?.dataOrigins?.let { discoveredOrigins.addAll(it) }
+        }
+
+        val xiaomiOrigins = discoveredOrigins.filter { isXiaomiOrWearOrigin(it.packageName) }.toSet()
+        val useStrictXiaomiFilter = preferXiaomiOnly && xiaomiOrigins.isNotEmpty()
+        val activeOriginFilter: Set<DataOrigin> = if (useStrictXiaomiFilter) xiaomiOrigins else emptySet()
+
         val originPackages = linkedSetOf<String>()
+        discoveredOrigins.forEach { originPackages.add(it.packageName) }
+
         val dailyList = ArrayList<CardioDailyStepsEntity>(daysBack)
 
         for (offset in 0 until daysBack.coerceIn(1, 30)) {
@@ -182,12 +215,14 @@ object HealthConnectBridge {
                 }
             }
 
+            // Primary aggregation (filtered to Mi Fitness if preferred & available)
             val agg = if (metricsToAggregate.isNotEmpty()) {
                 runCatching {
                     client.aggregate(
                         AggregateRequest(
                             metrics = metricsToAggregate,
-                            timeRangeFilter = TimeRangeFilter.between(startOfDay, endOfDay)
+                            timeRangeFilter = TimeRangeFilter.between(startOfDay, endOfDay),
+                            dataOriginFilter = activeOriginFilter
                         )
                     )
                 }.getOrNull()
@@ -195,37 +230,87 @@ object HealthConnectBridge {
 
             agg?.dataOrigins?.forEach { originPackages.add(it.packageName) }
 
+            // If Xiaomi filter returned 0 steps on an older day where only non-Xiaomi data existed, fallback only when !preferXiaomiOnly
             val steps = (agg?.get(StepsRecord.COUNT_TOTAL) ?: 0L).toInt().coerceAtLeast(0)
             val distMeters = agg?.get(DistanceRecord.DISTANCE_TOTAL)?.inMeters
-                ?: if (steps > 0) steps * 0.74 else 0.0
-            val activeKcal = agg?.get(ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL)?.inKilocalories?.roundToInt()
-                ?: if (steps > 0) (steps * 0.04).roundToInt() else 0
-            val avgHr = (agg?.get(HeartRateRecord.BPM_AVG) ?: 0L).toInt()
-            val maxHr = (agg?.get(HeartRateRecord.BPM_MAX) ?: 0L).toInt()
+                ?: if (steps > 0) steps * 0.65 else 0.0
 
+            val activeKcalFromHc = agg?.get(ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL)?.inKilocalories?.roundToInt()
+            val activeKcal = activeKcalFromHc
+                ?: if (steps > 0) (steps * 0.045).roundToInt() else 0
+
+            var avgHr = (agg?.get(HeartRateRecord.BPM_AVG) ?: 0L).toInt()
+            var maxHr = (agg?.get(HeartRateRecord.BPM_MAX) ?: 0L).toInt()
             var latestHr = 0
-            if (offset == 0 && canReadHr) {
-                val hrRecords = runCatching {
-                    client.readRecords(
-                        ReadRecordsRequest(
-                            recordType = HeartRateRecord::class,
-                            timeRangeFilter = TimeRangeFilter.between(startOfDay, endOfDay)
-                        )
-                    ).records
-                }.getOrDefault(emptyList())
 
-                hrRecords.forEach { originPackages.add(it.metadata.dataOrigin.packageName) }
-                val latestSample = hrRecords
-                    .flatMap { it.samples }
-                    .maxByOrNull { it.time }
-                if (latestSample != null) {
-                    latestHr = latestSample.beatsPerMinute.toInt()
+            if (offset == 0) {
+                // Read HeartRateRecord over the last 24h (handles Mi Fitness delayed/UTC batching cleanly)
+                if (canReadHr) {
+                    val hrWindowStart = nowInstant.minusSeconds(24 * 3600L)
+                    val hrRecords = runCatching {
+                        client.readRecords(
+                            ReadRecordsRequest(
+                                recordType = HeartRateRecord::class,
+                                timeRangeFilter = TimeRangeFilter.between(hrWindowStart, nowInstant),
+                                dataOriginFilter = activeOriginFilter
+                            )
+                        ).records
+                    }.getOrDefault(emptyList()).ifEmpty {
+                        // Fallback without origin filter in case Mi Fitness writes HR under a secondary companion package
+                        if (activeOriginFilter.isNotEmpty()) {
+                            runCatching {
+                                client.readRecords(
+                                    ReadRecordsRequest(
+                                        recordType = HeartRateRecord::class,
+                                        timeRangeFilter = TimeRangeFilter.between(hrWindowStart, nowInstant)
+                                    )
+                                ).records
+                            }.getOrDefault(emptyList())
+                        } else emptyList()
+                    }
+
+                    hrRecords.forEach { originPackages.add(it.metadata.dataOrigin.packageName) }
+                    val allSamples = hrRecords.flatMap { it.samples }
+                    val latestSample = allSamples.maxByOrNull { it.time }
+                    if (latestSample != null) {
+                        latestHr = latestSample.beatsPerMinute.toInt()
+                    }
+                    if (avgHr == 0 && allSamples.isNotEmpty()) {
+                        avgHr = allSamples.map { it.beatsPerMinute }.average().roundToInt()
+                    }
+                    if (maxHr == 0 && allSamples.isNotEmpty()) {
+                        maxHr = allSamples.maxOf { it.beatsPerMinute }.toInt()
+                    }
+                }
+
+                // Secondary fallback: RestingHeartRateRecord (last 48h) if instant HR wasn't pushed yet
+                if (latestHr == 0 && avgHr == 0 && canReadRestingHr) {
+                    val restingRecords = runCatching {
+                        client.readRecords(
+                            ReadRecordsRequest(
+                                recordType = RestingHeartRateRecord::class,
+                                timeRangeFilter = TimeRangeFilter.between(
+                                    nowInstant.minusSeconds(48 * 3600L),
+                                    nowInstant
+                                )
+                            )
+                        ).records
+                    }.getOrDefault(emptyList())
+                    val latestResting = restingRecords.maxByOrNull { it.time }
+                    if (latestResting != null) {
+                        latestHr = latestResting.beatsPerMinute.toInt()
+                        avgHr = latestHr
+                    }
                 }
             }
 
-            val sourceLabel = resolveOriginFriendlyName(originPackages)
+            val sourceLabel = buildSourceLabel(
+                packages = originPackages,
+                filteredToXiaomi = useStrictXiaomiFilter,
+                totalOrigins = discoveredOrigins.size
+            )
 
-            if (offset == 0 || steps > 0 || distMeters > 0.0 || avgHr > 0) {
+            if (offset == 0 || steps > 0 || distMeters > 0.0 || avgHr > 0 || latestHr > 0) {
                 dailyList.add(
                     CardioDailyStepsEntity(
                         dateIso = date.toString(),
@@ -250,7 +335,8 @@ object HealthConnectBridge {
                 client.readRecords(
                     ReadRecordsRequest(
                         recordType = ExerciseSessionRecord::class,
-                        timeRangeFilter = TimeRangeFilter.between(sessionsStart, nowInstant)
+                        timeRangeFilter = TimeRangeFilter.between(sessionsStart, nowInstant),
+                        dataOriginFilter = activeOriginFilter
                     )
                 ).records
             }.getOrDefault(emptyList())
@@ -263,6 +349,7 @@ object HealthConnectBridge {
                 val sEnd = session.endTime
                 val durMs = (sEnd.toEpochMilli() - sStart.toEpochMilli()).coerceAtLeast(1_000L)
 
+                val sessionOriginSet = setOf(session.metadata.dataOrigin)
                 val sessionMetrics = buildSet {
                     if (canReadSteps) add(StepsRecord.COUNT_TOTAL)
                     if (canReadDist) add(DistanceRecord.DISTANCE_TOTAL)
@@ -277,13 +364,13 @@ object HealthConnectBridge {
                         client.aggregate(
                             AggregateRequest(
                                 metrics = sessionMetrics,
-                                timeRangeFilter = TimeRangeFilter.between(sStart, sEnd)
+                                timeRangeFilter = TimeRangeFilter.between(sStart, sEnd),
+                                dataOriginFilter = sessionOriginSet
                             )
                         )
                     }.getOrNull()
                 } else null
 
-                // Extract GPS route if Health Connect included ExerciseRouteResult.Data
                 val routeResult = session.exerciseRouteResult
                 var pointsJson = "[]"
                 var splitsJson = "[]"
@@ -367,11 +454,17 @@ object HealthConnectBridge {
             }
         }
 
-        val overallSource = resolveOriginFriendlyName(originPackages)
+        val overallSource = buildSourceLabel(
+            packages = originPackages,
+            filteredToXiaomi = useStrictXiaomiFilter,
+            totalOrigins = discoveredOrigins.size
+        )
         HealthConnectSyncReport(
             dailySteps = dailyList,
             importedWorkouts = importedActivities,
-            detectedSourceLabel = overallSource
+            detectedSourceLabel = overallSource,
+            filteredToXiaomiOnly = useStrictXiaomiFilter,
+            allOriginsCount = discoveredOrigins.size
         )
     }
 
@@ -394,9 +487,16 @@ object HealthConnectBridge {
         return lower.contains("xiaomi") || lower.contains("mi.health") || lower.contains("wearable")
     }
 
-    private fun resolveOriginFriendlyName(packages: Set<String>): String {
+    private fun buildSourceLabel(
+        packages: Set<String>,
+        filteredToXiaomi: Boolean,
+        totalOrigins: Int
+    ): String {
+        if (filteredToXiaomi) {
+            return "Solo Mi Fitness · Xiaomi Watch 2"
+        }
         if (packages.any { isXiaomiOrWearOrigin(it) }) {
-            return "Xiaomi Watch 2 · Mi Fitness"
+            return if (totalOrigins > 1) "Mi Fitness + ${totalOrigins - 1} fuente(s) HC" else "Xiaomi Watch 2 · Mi Fitness"
         }
         if (packages.any { it.contains("fit") }) {
             return "Google Fit · Health Connect"

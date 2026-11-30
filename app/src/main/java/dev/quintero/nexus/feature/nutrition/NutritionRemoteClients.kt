@@ -625,9 +625,9 @@ class GeminiPlateAiAnalyzer(
         userHint: String = "",
         apiKey: String = ""
     ): Result<AiPlateAnalysisResult> = withContext(Dispatchers.IO) {
-        val cleanKey = apiKey.trim()
+        val cleanKey = sanitizeApiKey(apiKey)
 
-        // Step 1: If we have a real photo Bitmap, ALWAYS extract on-device OCR text via Google ML Kit first!
+        // Step 1: If we have a real photo Bitmap, extract on-device OCR text via Google ML Kit
         val ocrText = if (bitmap != null) {
             extractTextFromBitmapWithMlKit(bitmap)
         } else {
@@ -635,62 +635,287 @@ class GeminiPlateAiAnalyzer(
         }
 
         // Step 2: If Gemini API Key is configured and a photo is provided, call Gemini Multimodal Vision
-        // (trying gemini-2.5-flash and falling back to gemini-2.0-flash if needed)
+        // Priority: gemini-3.5-flash-lite -> gemini-4-hydrogen -> gemini-3.1-flash-lite -> gemini-2.5-flash -> auto-discovered models
+        var lastGeminiError: String? = null
         if (cleanKey.isNotEmpty() && bitmap != null) {
-            val scaled = scaleBitmapSafely(bitmap, maxDimension = 1024)
+            val scaled = scaleBitmapSafely(bitmap, maxDimension = 1280)
             val base64Jpeg = encodeBitmapToBase64Jpeg(scaled)
-            val promptText = buildString {
-                append("Actúa como un sistema experto de visión artificial nutricional y lector de envases de alimentos. ")
-                append("Analiza la imagen proporcionada, que puede ser: ")
-                append("(A) Un producto alimenticio envasado visto por delante (ej. bolsa de almendras, tortitas, lácteo, conserva), ")
-                append("(B) La tabla de información nutricional trasera de un envase (Valor energético kcal, grasas, hidratos de carbono, proteínas por 100g), o ")
-                append("(C) Un plato de comida o alimento suelto. ")
-                append("Identifica exactamente qué producto o alimento es, lee todos los textos y cifras nutricionales visibles en el envase o tabla, ")
-                append("y devuelve el nombre real del producto/plato, los gramos de la ración o envase, las calorías totales y los gramos de proteínas, carbohidratos y grasas. ")
-                if (ocrText.isNotBlank()) {
-                    append("Texto detectado por OCR en el envase/etiqueta: \"${ocrText.replace("\n", " | ")}\". ")
+            val promptText = buildClinicalNutritionPrompt(ocrText = ocrText, userHint = userHint)
+
+            val triedModels = linkedSetOf<String>()
+            val primaryModels = listOf(
+                "gemini-3.5-flash-lite",
+                "gemini-4-hydrogen",
+                "gemini-3.1-flash-lite",
+                "gemini-2.5-flash",
+                "gemini-2.5-flash-lite"
+            )
+
+            var authFailureDetected = false
+            for (modelName in primaryModels) {
+                triedModels.add(modelName)
+                val outcome = callGeminiVisionModel(
+                    modelName = modelName,
+                    cleanKey = cleanKey,
+                    base64Jpeg = base64Jpeg,
+                    promptText = promptText
+                )
+                if (outcome.result != null) {
+                    return@withContext Result.success(outcome.result)
                 }
-                if (userHint.isNotBlank()) {
-                    append("Contexto adicional indicado por el usuario: \"$userHint\". ")
+                if (outcome.errorMessage != null) {
+                    lastGeminiError = outcome.errorMessage
                 }
-                append("Responde exclusivamente en formato JSON válido en español.")
+                if (outcome.isFatalAuthError) {
+                    authFailureDetected = true
+                    break
+                }
             }
 
-            val payload = buildGeminiRequestJson(base64Jpeg, promptText)
-            val modelsToTry = listOf("gemini-2.5-flash", "gemini-2.0-flash")
-            for (modelName in modelsToTry) {
-                try {
-                    val url = "https://generativelanguage.googleapis.com/v1beta/models/$modelName:generateContent?key=$cleanKey"
-                    val request = Request.Builder()
-                        .url(url)
-                        .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
-                        .build()
-
-                    httpClient.newCall(request).execute().use { response ->
-                        val bodyStr = response.body?.string().orEmpty()
-                        if (response.isSuccessful && bodyStr.isNotBlank()) {
-                            val parsed = parseGeminiGenerateContentResponse(bodyStr)
-                            if (parsed != null) {
-                                return@withContext Result.success(parsed)
-                            }
-                        }
+            // Dynamic auto-discovery via GET /v1beta/models if static models weren't available on this API key
+            if (!authFailureDetected) {
+                val discovered = discoverAvailableMultimodalModels(cleanKey)
+                    .filter { it !in triedModels }
+                    .take(3)
+                for (modelName in discovered) {
+                    val outcome = callGeminiVisionModel(
+                        modelName = modelName,
+                        cleanKey = cleanKey,
+                        base64Jpeg = base64Jpeg,
+                        promptText = promptText
+                    )
+                    if (outcome.result != null) {
+                        return@withContext Result.success(outcome.result)
                     }
-                } catch (_: Exception) {
-                    // Try next model or fall through to on-device OCR + Open Food Facts analyzer
+                    if (outcome.errorMessage != null) {
+                        lastGeminiError = outcome.errorMessage
+                    }
+                    if (outcome.isFatalAuthError) break
                 }
             }
         }
 
-        // Step 3: On-Device Visual + OCR Analyzer (when no Gemini API Key is set, or if offline)
+        // Step 3: On-Device OCR + Open Food Facts analyzer (ideal for nutrition labels / packaged items)
         if (bitmap != null) {
-            val fromPhotoOcr = analyzeBitmapWithOcrAndOpenFoodFacts(bitmap, ocrText, userHint, hasKey = cleanKey.isNotEmpty())
-            if (fromPhotoOcr != null) {
-                return@withContext Result.success(fromPhotoOcr)
+            val hasOcrText = ocrText.isNotBlank()
+            if (cleanKey.isEmpty() || hasOcrText) {
+                val fromPhotoOcr = analyzeBitmapWithOcrAndOpenFoodFacts(
+                    bitmap = bitmap,
+                    ocrText = ocrText,
+                    userHint = userHint,
+                    hasKey = cleanKey.isNotEmpty()
+                )
+                if (fromPhotoOcr != null && (cleanKey.isEmpty() || fromPhotoOcr.usedLiveGeminiApi)) {
+                    return@withContext Result.success(fromPhotoOcr)
+                }
+            }
+
+            // NEVER silently lie that there is no API Key when the user DID configure one!
+            if (cleanKey.isNotEmpty()) {
+                val detail = lastGeminiError ?: "No se recibió una respuesta válida de Gemini Vision."
+                return@withContext Result.failure(
+                    IllegalStateException(
+                        "Error al analizar la foto con Gemini IA: $detail. Pulsa el icono 🔑 arriba para probar tu clave o Reintentar."
+                    )
+                )
             }
         }
 
         // Step 4: Text/Preset estimation when user clicked a text chip without taking a photo
         return@withContext Result.success(estimateFromHintOrVisualContext(userHint, hasKey = cleanKey.isNotEmpty()))
+    }
+
+    suspend fun testGeminiApiKey(apiKey: String): Result<String> = withContext(Dispatchers.IO) {
+        val cleanKey = sanitizeApiKey(apiKey)
+        if (cleanKey.isEmpty()) {
+            return@withContext Result.failure(IllegalArgumentException("Introduce una API Key de Google AI Studio primero."))
+        }
+        runCatching {
+            val request = Request.Builder()
+                .url("https://generativelanguage.googleapis.com/v1beta/models")
+                .header("x-goog-api-key", cleanKey)
+                .get()
+                .build()
+
+            httpClient.newCall(request).execute().use { response ->
+                val body = response.body?.string().orEmpty()
+                if (!response.isSuccessful) {
+                    val apiMsg = extractGeminiErrorMessage(body)
+                    error("HTTP ${response.code}: ${apiMsg.ifBlank { "Clave inválida o sin acceso a la API" }}")
+                }
+                val models = rankDiscoveredModelsFromJson(body)
+                if (models.isEmpty()) {
+                    "Clave válida, pero no se listaron modelos generateContent."
+                } else {
+                    "Conexión OK · Modelos listos: ${models.take(3).joinToString(", ")}"
+                }
+            }
+        }
+    }
+
+    private data class GeminiCallOutcome(
+        val result: AiPlateAnalysisResult? = null,
+        val errorMessage: String? = null,
+        val isFatalAuthError: Boolean = false
+    )
+
+    private fun callGeminiVisionModel(
+        modelName: String,
+        cleanKey: String,
+        base64Jpeg: String,
+        promptText: String
+    ): GeminiCallOutcome {
+        val url = "https://generativelanguage.googleapis.com/v1beta/models/$modelName:generateContent"
+
+        // Try strict responseSchema first; if HTTP 400 (schema syntax unsupported on a model), retry JSON-mode prompt
+        val attempts = listOf(true, false)
+        var lastError: String? = null
+        for (useSchema in attempts) {
+            try {
+                val payload = buildGeminiRequestJson(
+                    base64Jpeg = base64Jpeg,
+                    promptText = promptText,
+                    includeResponseSchema = useSchema
+                )
+                val request = Request.Builder()
+                    .url(url)
+                    .header("x-goog-api-key", cleanKey)
+                    .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+                    .build()
+
+                httpClient.newCall(request).execute().use { response ->
+                    val bodyStr = response.body?.string().orEmpty()
+                    if (response.isSuccessful && bodyStr.isNotBlank()) {
+                        val parsed = parseGeminiGenerateContentResponse(bodyStr, modelUsed = modelName)
+                        if (parsed != null) {
+                            return GeminiCallOutcome(result = parsed)
+                        }
+                        lastError = "Respuesta de $modelName sin JSON nutricional válido."
+                    } else {
+                        val apiMsg = extractGeminiErrorMessage(bodyStr)
+                        val lowerMsg = apiMsg.lowercase(Locale.ROOT)
+                        val isAuthErr = response.code == 401 ||
+                            response.code == 403 ||
+                            (response.code == 400 && (lowerMsg.contains("api key") || lowerMsg.contains("api_key")))
+
+                        lastError = when {
+                            isAuthErr -> "Clave API inválida o bloqueada (HTTP ${response.code}): $apiMsg"
+                            response.code == 429 -> "Cuota de $modelName agotada temporalmente (HTTP 429). Espera unos segundos."
+                            response.code == 404 -> "Modelo $modelName no disponible en tu clave (HTTP 404)."
+                            else -> "$modelName devolvió HTTP ${response.code}${if (apiMsg.isNotBlank()) ": $apiMsg" else ""}"
+                        }
+
+                        if (isAuthErr) {
+                            return GeminiCallOutcome(errorMessage = lastError, isFatalAuthError = true)
+                        }
+                        // Only retry without schema on HTTP 400; for 404/429/5xx move immediately to next model
+                        if (response.code != 400) {
+                            return GeminiCallOutcome(errorMessage = lastError)
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+                lastError = "Error de conexión con $modelName (${e.localizedMessage ?: "sin red"})"
+                return GeminiCallOutcome(errorMessage = lastError)
+            }
+        }
+        return GeminiCallOutcome(errorMessage = lastError)
+    }
+
+    private fun discoverAvailableMultimodalModels(cleanKey: String): List<String> {
+        return runCatching {
+            val request = Request.Builder()
+                .url("https://generativelanguage.googleapis.com/v1beta/models")
+                .header("x-goog-api-key", cleanKey)
+                .get()
+                .build()
+            httpClient.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) return@runCatching emptyList()
+                val body = response.body?.string().orEmpty()
+                rankDiscoveredModelsFromJson(body)
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    internal fun rankDiscoveredModelsFromJson(modelsListJson: String): List<String> {
+        val root = runCatching { JSONObject(modelsListJson) }.getOrNull() ?: return emptyList()
+        val arr = root.optJSONArray("models") ?: return emptyList()
+        val candidates = mutableListOf<String>()
+        for (i in 0 until arr.length()) {
+            val m = arr.optJSONObject(i) ?: continue
+            val rawName = m.optString("name", "").removePrefix("models/").trim()
+            if (!rawName.startsWith("gemini-", ignoreCase = true)) continue
+
+            val lower = rawName.lowercase(Locale.ROOT)
+            // Exclude specialized non-vision-JSON models and deprecated 1.x / 2.0 models
+            if (lower.startsWith("gemini-1.") || lower.startsWith("gemini-2.0") ||
+                lower.contains("embedding") || lower.contains("tts") || lower.contains("image") ||
+                lower.contains("transcribe") || lower.contains("live") || lower.contains("omni") ||
+                lower.contains("decision") || lower.contains("aqa") || lower.contains("robotics")
+            ) {
+                continue
+            }
+
+            val methods = m.optJSONArray("supportedGenerationMethods")
+            var supportsGenerate = false
+            if (methods != null) {
+                for (j in 0 until methods.length()) {
+                    if (methods.optString(j) == "generateContent") {
+                        supportsGenerate = true
+                        break
+                    }
+                }
+            }
+            if (supportsGenerate) {
+                candidates.add(rawName)
+            }
+        }
+
+        fun scoreModel(name: String): Int {
+            val l = name.lowercase(Locale.ROOT)
+            return when {
+                l == "gemini-3.5-flash-lite" -> 100
+                l == "gemini-4-hydrogen" -> 95
+                l == "gemini-3.1-flash-lite" -> 90
+                l == "gemini-2.5-flash" -> 85
+                l == "gemini-2.5-flash-lite" -> 80
+                l.contains("flash-lite") -> 75
+                l.contains("hydrogen") -> 72
+                l.contains("flash") -> 65
+                l.contains("argon") -> 55
+                l.contains("pro") -> 45
+                else -> 30
+            }
+        }
+
+        return candidates.distinct().sortedByDescending { scoreModel(it) }
+    }
+
+    private fun extractGeminiErrorMessage(bodyStr: String): String {
+        if (bodyStr.isBlank()) return ""
+        return runCatching {
+            JSONObject(bodyStr).optJSONObject("error")?.optString("message", "").orEmpty().trim()
+        }.getOrDefault("").take(180)
+    }
+
+    private fun sanitizeApiKey(raw: String): String =
+        raw.trim().replace("\n", "").replace("\r", "").trim('"', '\'')
+
+    private fun buildClinicalNutritionPrompt(ocrText: String, userHint: String): String = buildString {
+        append("Eres un nutricionista clínico experto en visión artificial alimentaria. ")
+        append("Analiza detalladamente la fotografía proporcionada, que puede ser un plato casero servido, comida suelta, un envase frontal o una tabla nutricional trasera. ")
+        append("Debes hacer lo siguiente en español:\n")
+        append("1. Identifica exactamente el plato o producto (dishName), indicando el método de cocinado si es visible (ej. 'Pechuga de pollo a la plancha con patatas cocidas').\n")
+        append("2. Redacta una descripción visual completa y clara (visualDescription) de TODO lo que ves: cuenta el número exacto de piezas/filetes/unidades visibles, tamaño relativo al plato, guarniciones, salsas o brillo de aceite.\n")
+        append("3. Desglosa CADA alimento o componente visible por separado en la lista 'items', indicando para cada uno: name, quantityLabel (ej. '5 filetes finos', '1 plato pequeño', '1 cucharada'), estimatedGrams, calories, proteinGrams, carbsGrams y fatGrams.\n")
+        append("4. Calcula los totales exactos del plato completo (estimatedTotalGrams, totalCalories, proteinGrams, carbsGrams, fatGrams) coherentes con la suma de 'items', además de confidencePercent (0-100) y confidenceNote (breve valoración nutricional práctica).\n")
+        if (ocrText.isNotBlank()) {
+            append("Texto OCR detectado en etiqueta/envase: \"${ocrText.replace("\n", " | ")}\".\n")
+        }
+        if (userHint.isNotBlank()) {
+            append("Nota adicional del usuario: \"$userHint\".\n")
+        }
+        append("Responde ÚNICAMENTE con un objeto JSON válido con las claves: dishName, visualDescription, estimatedTotalGrams, totalCalories, proteinGrams, carbsGrams, fatGrams, confidencePercent, confidenceNote, items (array de objetos con name, quantityLabel, estimatedGrams, calories, proteinGrams, carbsGrams, fatGrams).")
     }
 
     private suspend fun extractTextFromBitmapWithMlKit(bitmap: Bitmap): String =
@@ -958,46 +1183,136 @@ class GeminiPlateAiAnalyzer(
             .joinToString(" ")
     }
 
-    internal fun parseGeminiGenerateContentResponse(rawResponseJson: String): AiPlateAnalysisResult? {
+    internal fun parseGeminiGenerateContentResponse(
+        rawResponseJson: String,
+        modelUsed: String = ""
+    ): AiPlateAnalysisResult? {
         return runCatching {
             val root = JSONObject(rawResponseJson)
             val candidates = root.optJSONArray("candidates") ?: return null
             val firstCandidate = candidates.optJSONObject(0) ?: return null
             val content = firstCandidate.optJSONObject("content") ?: return null
             val parts = content.optJSONArray("parts") ?: return null
-            val rawText = parts.optJSONObject(0)?.optString("text", "").orEmpty().trim()
+
+            // Collect all non-thought text parts (prevents Gemini 2.5/3/4 thinking parts in parts[0] from breaking JSON parsing!)
+            val nonThoughtBuilder = StringBuilder()
+            for (i in 0 until parts.length()) {
+                val part = parts.optJSONObject(i) ?: continue
+                if (part.optBoolean("thought", false)) continue
+                val t = part.optString("text", "")
+                if (t.isNotBlank()) {
+                    if (nonThoughtBuilder.isNotEmpty()) nonThoughtBuilder.append("\n")
+                    nonThoughtBuilder.append(t)
+                }
+            }
+            val rawText = nonThoughtBuilder.toString().trim()
             if (rawText.isEmpty()) return null
 
-            val cleanJson = rawText
+            val stripped = rawText
                 .removePrefix("```json")
+                .removePrefix("```JSON")
                 .removePrefix("```")
                 .removeSuffix("```")
                 .trim()
+            val firstBrace = stripped.indexOf('{')
+            val lastBrace = stripped.lastIndexOf('}')
+            if (firstBrace < 0 || lastBrace <= firstBrace) return null
+            val cleanJson = stripped.substring(firstBrace, lastBrace + 1)
+
             val json = JSONObject(cleanJson)
 
-            val ingredientsArray = json.optJSONArray("detectedIngredients")
-            val ingredients = buildList {
-                if (ingredientsArray != null) {
-                    for (i in 0 until ingredientsArray.length()) {
-                        val item = ingredientsArray.optString(i).trim()
+            // Parse itemized breakdown (open-source clinical breakdown format)
+            val itemsArray = json.optJSONArray("items")
+            val parsedItems = buildList {
+                if (itemsArray != null) {
+                    for (i in 0 until itemsArray.length()) {
+                        val obj = itemsArray.optJSONObject(i) ?: continue
+                        val itemName = obj.optString("name", "").trim()
+                        if (itemName.isEmpty()) continue
+                        add(
+                            AiDetectedFoodItem(
+                                name = itemName,
+                                quantityLabel = obj.optString("quantityLabel", obj.optString("portion", "")).trim(),
+                                estimatedGrams = obj.optDouble("estimatedGrams", 0.0).roundToInt().coerceIn(0, 3000),
+                                calories = obj.optDouble("calories", 0.0).roundToInt().coerceIn(0, 5000),
+                                proteinG = obj.optDouble("proteinGrams", obj.optDouble("protein", 0.0)).roundToInt().coerceIn(0, 400),
+                                carbsG = obj.optDouble("carbsGrams", obj.optDouble("carbohydrates", 0.0)).roundToInt().coerceIn(0, 600),
+                                fatG = obj.optDouble("fatGrams", obj.optDouble("fat", 0.0)).roundToInt().coerceIn(0, 300)
+                            )
+                        )
+                    }
+                }
+            }
+
+            val legacyIngredientsArray = json.optJSONArray("detectedIngredients")
+            val legacyIngredients = buildList {
+                if (legacyIngredientsArray != null) {
+                    for (i in 0 until legacyIngredientsArray.length()) {
+                        val item = legacyIngredientsArray.optString(i).trim()
                         if (item.isNotEmpty()) add(item)
                     }
                 }
             }
 
+            val formattedIngredients = if (parsedItems.isNotEmpty()) {
+                parsedItems.map { it ->
+                    val qtyPrefix = if (it.quantityLabel.isNotBlank()) "${it.quantityLabel} · " else ""
+                    val gramsPart = if (it.estimatedGrams > 0) " (${it.estimatedGrams}g)" else ""
+                    "${qtyPrefix}${it.name}$gramsPart — ${it.calories} kcal · P:${it.proteinG}g C:${it.carbsG}g G:${it.fatG}g"
+                }
+            } else {
+                legacyIngredients.ifEmpty { listOf("Identificado por visión artificial Gemini") }
+            }
+
+            val sumGrams = parsedItems.sumOf { it.estimatedGrams }
+            val sumKcal = parsedItems.sumOf { it.calories }
+            val sumPro = parsedItems.sumOf { it.proteinG }
+            val sumCarbs = parsedItems.sumOf { it.carbsG }
+            val sumFat = parsedItems.sumOf { it.fatG }
+
+            val totalGrams = json.optDouble("estimatedTotalGrams", 0.0).roundToInt().let {
+                if (it > 0) it else if (sumGrams > 0) sumGrams else 150
+            }.coerceIn(5, 3000)
+
+            val totalKcal = json.optDouble("totalCalories", -1.0).roundToInt().let {
+                if (it >= 0) it else if (sumKcal > 0) sumKcal else 250
+            }.coerceIn(0, 5000)
+
+            val totalPro = json.optDouble("proteinGrams", -1.0).roundToInt().let {
+                if (it >= 0) it else sumPro
+            }.coerceIn(0, 400)
+
+            val totalCarbs = json.optDouble("carbsGrams", -1.0).roundToInt().let {
+                if (it >= 0) it else sumCarbs
+            }.coerceIn(0, 600)
+
+            val totalFat = json.optDouble("fatGrams", -1.0).roundToInt().let {
+                if (it >= 0) it else sumFat
+            }.coerceIn(0, 300)
+
+            val rawConf = json.optDouble("confidencePercent", 0.0)
+            val confPct = when {
+                rawConf in 0.01..1.0 -> (rawConf * 100.0).roundToInt()
+                else -> rawConf.roundToInt()
+            }.coerceIn(0, 100)
+
             AiPlateAnalysisResult(
-                dishName = json.optString("dishName", "Producto / Plato analizado con IA").trim(),
-                estimatedTotalGrams = json.optInt("estimatedTotalGrams", 100).coerceIn(5, 3000),
-                totalCalories = json.optInt("totalCalories", 250).coerceIn(0, 5000),
-                proteinGrams = json.optInt("proteinGrams", 15).coerceIn(0, 400),
-                carbsGrams = json.optInt("carbsGrams", 25).coerceIn(0, 600),
-                fatGrams = json.optInt("fatGrams", 10).coerceIn(0, 300),
-                detectedIngredients = ingredients.ifEmpty { listOf("Identificado por visión artificial Gemini") },
+                dishName = json.optString("dishName", "Plato analizado con Gemini IA").trim().ifBlank { "Plato analizado con Gemini IA" },
+                estimatedTotalGrams = totalGrams,
+                totalCalories = totalKcal,
+                proteinGrams = totalPro,
+                carbsGrams = totalCarbs,
+                fatGrams = totalFat,
+                detectedIngredients = formattedIngredients,
                 confidenceNote = json.optString(
                     "confidenceNote",
-                    "Identificado con Gemini Multimodal Vision. Puedes ajustar los gramos consumidos antes de guardar."
-                ),
-                usedLiveGeminiApi = true
+                    "Identificado con Gemini Multimodal Vision. Puedes ajustar los gramos o ración antes de guardar."
+                ).trim(),
+                usedLiveGeminiApi = true,
+                visualDescription = json.optString("visualDescription", "").trim(),
+                itemizedFoods = parsedItems,
+                modelUsed = modelUsed,
+                confidencePercent = confPct
             )
         }.getOrNull()
     }
@@ -1172,7 +1487,11 @@ class GeminiPlateAiAnalyzer(
         }
     }
 
-    private fun buildGeminiRequestJson(base64Jpeg: String, promptText: String): JSONObject {
+    private fun buildGeminiRequestJson(
+        base64Jpeg: String,
+        promptText: String,
+        includeResponseSchema: Boolean = true
+    ): JSONObject {
         val inlineData = JSONObject()
             .put("mime_type", "image/jpeg")
             .put("data", base64Jpeg)
@@ -1182,30 +1501,62 @@ class GeminiPlateAiAnalyzer(
             .put(JSONObject().put("text", promptText))
 
         val contents = JSONArray()
-            .put(JSONObject().put("parts", parts))
-
-        val schemaProps = JSONObject()
-            .put("dishName", JSONObject().put("type", "STRING"))
-            .put("estimatedTotalGrams", JSONObject().put("type", "INTEGER"))
-            .put("totalCalories", JSONObject().put("type", "INTEGER"))
-            .put("proteinGrams", JSONObject().put("type", "INTEGER"))
-            .put("carbsGrams", JSONObject().put("type", "INTEGER"))
-            .put("fatGrams", JSONObject().put("type", "INTEGER"))
-            .put(
-                "detectedIngredients",
-                JSONObject()
-                    .put("type", "ARRAY")
-                    .put("items", JSONObject().put("type", "STRING"))
-            )
-            .put("confidenceNote", JSONObject().put("type", "STRING"))
-
-        val responseSchema = JSONObject()
-            .put("type", "OBJECT")
-            .put("properties", schemaProps)
+            .put(JSONObject().put("role", "user").put("parts", parts))
 
         val generationConfig = JSONObject()
             .put("responseMimeType", "application/json")
-            .put("responseSchema", responseSchema)
+
+        if (includeResponseSchema) {
+            val itemProps = JSONObject()
+                .put("name", JSONObject().put("type", "STRING"))
+                .put("quantityLabel", JSONObject().put("type", "STRING"))
+                .put("estimatedGrams", JSONObject().put("type", "INTEGER"))
+                .put("calories", JSONObject().put("type", "INTEGER"))
+                .put("proteinGrams", JSONObject().put("type", "INTEGER"))
+                .put("carbsGrams", JSONObject().put("type", "INTEGER"))
+                .put("fatGrams", JSONObject().put("type", "INTEGER"))
+
+            val itemSchema = JSONObject()
+                .put("type", "OBJECT")
+                .put("properties", itemProps)
+                .put(
+                    "required",
+                    JSONArray(listOf("name", "quantityLabel", "estimatedGrams", "calories", "proteinGrams", "carbsGrams", "fatGrams"))
+                )
+
+            val schemaProps = JSONObject()
+                .put("dishName", JSONObject().put("type", "STRING"))
+                .put("visualDescription", JSONObject().put("type", "STRING"))
+                .put("estimatedTotalGrams", JSONObject().put("type", "INTEGER"))
+                .put("totalCalories", JSONObject().put("type", "INTEGER"))
+                .put("proteinGrams", JSONObject().put("type", "INTEGER"))
+                .put("carbsGrams", JSONObject().put("type", "INTEGER"))
+                .put("fatGrams", JSONObject().put("type", "INTEGER"))
+                .put("confidencePercent", JSONObject().put("type", "INTEGER"))
+                .put("confidenceNote", JSONObject().put("type", "STRING"))
+                .put("items", JSONObject().put("type", "ARRAY").put("items", itemSchema))
+
+            val responseSchema = JSONObject()
+                .put("type", "OBJECT")
+                .put("properties", schemaProps)
+                .put(
+                    "required",
+                    JSONArray(
+                        listOf(
+                            "dishName",
+                            "visualDescription",
+                            "estimatedTotalGrams",
+                            "totalCalories",
+                            "proteinGrams",
+                            "carbsGrams",
+                            "fatGrams",
+                            "items"
+                        )
+                    )
+                )
+
+            generationConfig.put("responseSchema", responseSchema)
+        }
 
         return JSONObject()
             .put("contents", contents)

@@ -166,6 +166,16 @@ data class ScannedProductInfo(
     val imageUrl: String? = null
 )
 
+data class AiDetectedFoodItem(
+    val name: String,
+    val quantityLabel: String = "",
+    val estimatedGrams: Int = 0,
+    val calories: Int = 0,
+    val proteinG: Int = 0,
+    val carbsG: Int = 0,
+    val fatG: Int = 0
+)
+
 data class AiPlateAnalysisResult(
     val dishName: String,
     val estimatedTotalGrams: Int,
@@ -175,7 +185,11 @@ data class AiPlateAnalysisResult(
     val fatGrams: Int,
     val detectedIngredients: List<String>,
     val confidenceNote: String,
-    val usedLiveGeminiApi: Boolean = true
+    val usedLiveGeminiApi: Boolean = true,
+    val visualDescription: String = "",
+    val itemizedFoods: List<AiDetectedFoodItem> = emptyList(),
+    val modelUsed: String = "",
+    val confidencePercent: Int = 0
 )
 
 fun NutritionProfileEntity.toDto(): NutritionProfileDto = NutritionProfileDto(

@@ -387,6 +387,10 @@ fun NutritionModuleScreen(
     if (state.isApiKeyDialogOpen) {
         GeminiApiKeyDialog(
             currentKey = state.geminiApiKey,
+            isTesting = state.isTestingApiKey,
+            testMessage = state.apiKeyTestMessage,
+            testSuccess = state.apiKeyTestSuccess,
+            onTestKey = viewModel::testGeminiApiKey,
             onDismiss = viewModel::dismissApiKeyDialog,
             onSave = viewModel::saveGeminiApiKey
         )
@@ -1241,10 +1245,10 @@ private fun MealSectionCard(
                                 if (log.ingredientsSummary.isNotBlank()) {
                                     Spacer(modifier = Modifier.height(2.dp))
                                     Text(
-                                        text = "Contexto IA: ${log.ingredientsSummary}",
+                                        text = "IA: ${log.ingredientsSummary}",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = TextMutedSlate,
-                                        maxLines = 1,
+                                        maxLines = 3,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }
@@ -2068,7 +2072,7 @@ private fun NutritionPlateAiContent(
                             )
                             Text(
                                 text = if (hasGeminiKey) {
-                                    "Gemini 2.5 Flash Multimodal + OCR de Etiquetas activo"
+                                    "Gemini Vision (3.5 Flash-Lite / 4 Hydrogen) + OCR activo"
                                 } else {
                                     "OCR de Tablas Nutricionales + Reconocimiento de Envases activo · Pulsa Configurar API para Gemini Vision"
                                 },
@@ -2448,22 +2452,49 @@ private fun NutritionPlateAiContent(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(modifier = Modifier.padding(18.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    imageVector = Icons.Default.AutoAwesome,
-                                    contentDescription = null,
-                                    tint = NocturnalAmber
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = if (result.usedLiveGeminiApi) {
-                                        "ANÁLISIS GEMINI FLASH MULTIMODAL"
-                                    } else {
-                                        "IDENTIFICACIÓN AUTOMÁTICA IA + OCR"
-                                    },
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = NocturnalAmber
-                                )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(
+                                    modifier = Modifier.weight(1f),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.AutoAwesome,
+                                        contentDescription = null,
+                                        tint = NocturnalAmber
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = if (result.usedLiveGeminiApi) {
+                                            val modelBadge = result.modelUsed.ifBlank { "gemini-vision" }
+                                            "GEMINI VISION · ${modelBadge.uppercase(Locale.ROOT)}"
+                                        } else {
+                                            "IDENTIFICACIÓN AUTOMÁTICA IA + OCR"
+                                        },
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = NocturnalAmber,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                if (result.confidencePercent > 0) {
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Surface(
+                                        color = SyncSuccessGreen.copy(alpha = 0.16f),
+                                        shape = RoundedCornerShape(50),
+                                        border = BorderStroke(1.dp, SyncSuccessGreen.copy(alpha = 0.4f))
+                                    ) {
+                                        Text(
+                                            text = "${result.confidencePercent}% conf.",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                            color = SyncSuccessGreen,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                        )
+                                    }
+                                }
                             }
 
                             if (plateAiState.bitmap != null) {
@@ -2473,7 +2504,7 @@ private fun NutritionPlateAiContent(
                                     contentDescription = "Foto analizada",
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .height(150.dp)
+                                        .height(165.dp)
                                         .clip(RoundedCornerShape(14.dp)),
                                     contentScale = ContentScale.Crop
                                 )
@@ -2484,34 +2515,30 @@ private fun NutritionPlateAiContent(
                             OutlinedTextField(
                                 value = dishNameInput,
                                 onValueChange = { dishNameInput = it },
-                                label = { Text("Alimento / Producto identificado") },
+                                label = { Text("Plato / Alimento identificado") },
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth()
                             )
 
-                            Spacer(modifier = Modifier.height(10.dp))
-
-                            Text(
-                                text = "Desglose detectado:",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = TextStarlight
-                            )
-                            Spacer(modifier = Modifier.height(6.dp))
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                result.detectedIngredients.forEach { item ->
-                                    Surface(
-                                        color = NightBgDeep,
-                                        shape = RoundedCornerShape(8.dp),
-                                        border = BorderStroke(1.dp, MinimalHairline)
-                                    ) {
+                            if (result.visualDescription.isNotBlank()) {
+                                Spacer(modifier = Modifier.height(10.dp))
+                                Surface(
+                                    color = NightBgDeep,
+                                    shape = RoundedCornerShape(12.dp),
+                                    border = BorderStroke(1.dp, NocturnalAmber.copy(alpha = 0.35f)),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(modifier = Modifier.padding(12.dp)) {
                                         Text(
-                                            text = item,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = SyncSuccessGreen,
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                            text = "Qué ve la IA en la foto:",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                            color = NocturnalAmber
+                                        )
+                                        Spacer(modifier = Modifier.height(4.dp))
+                                        Text(
+                                            text = result.visualDescription,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = TextMoonlight
                                         )
                                     }
                                 }
@@ -2519,17 +2546,96 @@ private fun NutritionPlateAiContent(
 
                             Spacer(modifier = Modifier.height(10.dp))
 
-                            Text(
-                                text = result.confidenceNote,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = TextMutedSlate
-                            )
+                            if (result.itemizedFoods.isNotEmpty()) {
+                                Text(
+                                    text = "Elementos detectados (${result.itemizedFoods.size}):",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    color = TextStarlight
+                                )
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    result.itemizedFoods.forEach { item ->
+                                        Surface(
+                                            color = NightBgDeep,
+                                            shape = RoundedCornerShape(10.dp),
+                                            border = BorderStroke(1.dp, MinimalHairline),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(
+                                                        text = if (item.quantityLabel.isNotBlank()) {
+                                                            "${item.quantityLabel} · ${item.name}"
+                                                        } else {
+                                                            item.name
+                                                        },
+                                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                                        color = TextMoonlight
+                                                    )
+                                                    Text(
+                                                        text = "~${item.estimatedGrams}g · P ${item.proteinG}g · C ${item.carbsG}g · G ${item.fatG}g",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = TextMutedSlate
+                                                    )
+                                                }
+                                                Spacer(modifier = Modifier.width(8.dp))
+                                                Text(
+                                                    text = "${item.calories} kcal",
+                                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                                    color = SyncSuccessGreen
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            } else if (result.detectedIngredients.isNotEmpty()) {
+                                Text(
+                                    text = "Desglose detectado:",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = TextStarlight
+                                )
+                                Spacer(modifier = Modifier.height(6.dp))
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    result.detectedIngredients.forEach { item ->
+                                        Surface(
+                                            color = NightBgDeep,
+                                            shape = RoundedCornerShape(8.dp),
+                                            border = BorderStroke(1.dp, MinimalHairline)
+                                        ) {
+                                            Text(
+                                                text = item,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = SyncSuccessGreen,
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            if (result.confidenceNote.isNotBlank()) {
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Text(
+                                    text = result.confidenceNote,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = TextMutedSlate
+                                )
+                            }
 
                             Spacer(modifier = Modifier.height(12.dp))
 
-                            // Botones rápidos de ración (calculan kcal y macros al instante)
+                            // Multiplicadores rápidos de porción + gramos exactos
                             Text(
-                                text = "Ración consumida (recalcula kcal y macros automáticamente):",
+                                text = "Ajuste de porción (recalcula kcal y macros automáticamente):",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = TextStarlight
                             )
@@ -2538,9 +2644,21 @@ private fun NutritionPlateAiContent(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                listOf(30, 50, 100, 150, 200, 300).forEach { quickG ->
+                                listOf(0.5 to "0.5×", 0.75 to "0.75×", 1.0 to "1×", 1.25 to "1.25×", 1.5 to "1.5×").forEach { (mult, label) ->
+                                    val targetG = (baseGrams * mult).roundToInt().coerceAtLeast(1)
+                                    FilterChip(
+                                        selected = gramsInput == targetG.toString(),
+                                        onClick = { applyGramsScale(targetG.toString()) },
+                                        label = { Text(label) },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = NocturnalAmber.copy(alpha = 0.22f),
+                                            selectedLabelColor = NocturnalAmber
+                                        )
+                                    )
+                                }
+                                listOf(50, 100, 150, 200, 300, 400).forEach { quickG ->
                                     FilterChip(
                                         selected = gramsInput == quickG.toString(),
                                         onClick = { applyGramsScale(quickG.toString()) },
@@ -2634,6 +2752,23 @@ private fun NutritionPlateAiContent(
 
                             Button(
                                 onClick = {
+                                    val savedDescription = buildString {
+                                        if (result.visualDescription.isNotBlank()) {
+                                            append(result.visualDescription.trim())
+                                        }
+                                        val breakdown = if (result.itemizedFoods.isNotEmpty()) {
+                                            result.itemizedFoods.joinToString("; ") { item ->
+                                                val qty = if (item.quantityLabel.isNotBlank()) "${item.quantityLabel} " else ""
+                                                "$qty${item.name} (~${item.estimatedGrams}g, ${item.calories} kcal)"
+                                            }
+                                        } else {
+                                            result.detectedIngredients.joinToString(", ")
+                                        }
+                                        if (breakdown.isNotBlank()) {
+                                            if (isNotEmpty()) append(" · ")
+                                            append(breakdown)
+                                        }
+                                    }
                                     onLogAnalyzedPlate(
                                         selectedMealType,
                                         dishNameInput.ifBlank { "Plato IA" },
@@ -2642,7 +2777,7 @@ private fun NutritionPlateAiContent(
                                         proteinInput.toIntOrNull() ?: result.proteinGrams,
                                         carbsInput.toIntOrNull() ?: result.carbsGrams,
                                         fatInput.toIntOrNull() ?: result.fatGrams,
-                                        result.detectedIngredients.joinToString(", ")
+                                        savedDescription
                                     )
                                 },
                                 shape = RoundedCornerShape(14.dp),
@@ -3273,6 +3408,10 @@ private fun WeightUpdateDialog(
 @Composable
 private fun GeminiApiKeyDialog(
     currentKey: String,
+    isTesting: Boolean,
+    testMessage: String?,
+    testSuccess: Boolean?,
+    onTestKey: (String) -> Unit,
     onDismiss: () -> Unit,
     onSave: (String) -> Unit
 ) {
@@ -3286,7 +3425,7 @@ private fun GeminiApiKeyDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = "Introduce tu API Key gratuita de Google AI Studio (aistudio.google.com) para analizar fotografías reales con Gemini 2.5 Flash Multimodal. Se guarda únicamente en tu dispositivo.",
+                    text = "Introduce tu API Key de Google AI Studio (aistudio.google.com). Nexus usa Gemini 3.5 Flash-Lite / 4 Hydrogen y detecta automáticamente los modelos activos en tu clave. Se guarda solo en tu dispositivo.",
                     style = MaterialTheme.typography.bodySmall,
                     color = TextMutedSlate
                 )
@@ -3304,6 +3443,44 @@ private fun GeminiApiKeyDialog(
                     ),
                     modifier = Modifier.fillMaxWidth()
                 )
+                OutlinedButton(
+                    onClick = { onTestKey(keyInput) },
+                    enabled = !isTesting && keyInput.isNotBlank(),
+                    border = BorderStroke(1.dp, NocturnalAmber.copy(alpha = 0.55f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    if (isTesting) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                            color = NocturnalAmber
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Probando conexión...", color = NocturnalAmber)
+                    } else {
+                        Text("Probar conexión con Gemini", color = NocturnalAmber, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+                if (!testMessage.isNullOrBlank()) {
+                    val bannerColor = when (testSuccess) {
+                        true -> SyncSuccessGreen
+                        false -> ConflictWarningRed
+                        null -> NocturnalAmber
+                    }
+                    Surface(
+                        color = bannerColor.copy(alpha = 0.14f),
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, bannerColor.copy(alpha = 0.45f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = testMessage,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = bannerColor,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                        )
+                    }
+                }
             }
         },
         confirmButton = {

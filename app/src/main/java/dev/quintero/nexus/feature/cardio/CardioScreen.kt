@@ -440,6 +440,7 @@ fun CardioModuleScreen(
                             XiaomiWatchStepsHeroCard(
                                 state = state,
                                 onConnectHealthConnect = ::triggerHealthConnectRequest,
+                                onToggleXiaomiOnly = viewModel::togglePreferXiaomiOnly,
                                 onOpenMiFitness = {
                                     val opened = HealthConnectBridge.openMiFitnessIfInstalled(context)
                                     if (!opened) {
@@ -1200,6 +1201,7 @@ private fun TacticalOptionTogglePill(
 private fun XiaomiWatchStepsHeroCard(
     state: CardioUiState,
     onConnectHealthConnect: () -> Unit,
+    onToggleXiaomiOnly: () -> Unit,
     onOpenMiFitness: () -> Unit,
     onOpenHealthSettings: () -> Unit
 ) {
@@ -1226,6 +1228,7 @@ private fun XiaomiWatchStepsHeroCard(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Row(
+                    modifier = Modifier.weight(1f),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
@@ -1243,7 +1246,8 @@ private fun XiaomiWatchStepsHeroCard(
                                 fontWeight = FontWeight.Bold,
                                 letterSpacing = 0.7.sp
                             ),
-                            color = ringColor
+                            color = ringColor,
+                            maxLines = 1
                         )
                         Text(
                             text = if (state.hasHealthPermissions) {
@@ -1252,24 +1256,44 @@ private fun XiaomiWatchStepsHeroCard(
                                 "Sincronización vía Mi Fitness → Health Connect"
                             },
                             style = MaterialTheme.typography.labelSmall,
-                            color = TextMutedSlate
+                            color = TextMutedSlate,
+                            maxLines = 1
                         )
                     }
                 }
 
                 if (state.hasHealthPermissions) {
-                    Surface(
-                        onClick = onOpenMiFitness,
-                        shape = RoundedCornerShape(50),
-                        color = NightSubtleElevated,
-                        border = BorderStroke(1.dp, MinimalHairline)
-                    ) {
-                        Text(
-                            text = "Mi Fitness",
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = TextStarlight,
-                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
-                        )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Surface(
+                            onClick = onToggleXiaomiOnly,
+                            shape = RoundedCornerShape(50),
+                            color = if (state.preferXiaomiOnly) DoomEmerald.copy(alpha = 0.16f) else NightSubtleElevated,
+                            border = BorderStroke(
+                                1.dp,
+                                if (state.preferXiaomiOnly) DoomEmerald.copy(alpha = 0.45f) else MinimalHairline
+                            )
+                        ) {
+                            Text(
+                                text = if (state.preferXiaomiOnly) "Solo Reloj" else "Todas HC",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = if (state.preferXiaomiOnly) DoomEmerald else TextMutedSlate,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
+                        Surface(
+                            onClick = onOpenMiFitness,
+                            shape = RoundedCornerShape(50),
+                            color = NightSubtleElevated,
+                            border = BorderStroke(1.dp, MinimalHairline)
+                        ) {
+                            Text(
+                                text = "Mi Fitness",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = TextStarlight,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -1393,11 +1417,13 @@ private fun XiaomiWatchStepsHeroCard(
                         color = CardioOrangeSoft
                     )
                     val hrDisplay = when {
-                        state.todaySteps.latestHeartRateBpm > 0 ->
+                        state.todaySteps.latestHeartRateBpm > 0 && state.todaySteps.maxHeartRateBpm > state.todaySteps.latestHeartRateBpm ->
                             "${state.todaySteps.latestHeartRateBpm} bpm (máx ${state.todaySteps.maxHeartRateBpm})"
+                        state.todaySteps.latestHeartRateBpm > 0 ->
+                            "${state.todaySteps.latestHeartRateBpm} bpm"
                         state.todaySteps.avgHeartRateBpm > 0 ->
                             "Media ${state.todaySteps.avgHeartRateBpm} bpm"
-                        else -> "Sin lectura hoy"
+                        else -> "Sin pulso en HC"
                     }
                     WatchMetricRow(
                         icon = Icons.Outlined.FavoriteBorder,

@@ -65,6 +65,7 @@ private data class CardioControlsState(
     val hcStatus: HealthConnectStatus = HealthConnectStatus.UNAVAILABLE,
     val hasHealthPermissions: Boolean = false,
     val isSyncingHealth: Boolean = false,
+    val preferXiaomiOnly: Boolean = true,
     val hasLocationPermission: Boolean = false,
     val selectedSportFilter: CardioSportType? = null,
     val onlyWatchFilter: Boolean = false,
@@ -83,6 +84,7 @@ data class CardioUiState(
     val hcStatus: HealthConnectStatus = HealthConnectStatus.UNAVAILABLE,
     val hasHealthPermissions: Boolean = false,
     val isSyncingHealth: Boolean = false,
+    val preferXiaomiOnly: Boolean = true,
     val hasLocationPermission: Boolean = false,
     val todayIso: String = DateTimeHelper.todayIso(),
     val profile: CardioGoalProfileEntity = CardioGoalProfileEntity(),
@@ -119,7 +121,15 @@ class CardioRepository(
         .addLast(KotlinJsonAdapterFactory())
         .build()
 
+    private val prefs = context.applicationContext.getSharedPreferences("nexus_cardio_prefs", Context.MODE_PRIVATE)
+
     private val backupAdapter = moshi.adapter(CardioBackupPayloadDto::class.java).indent("  ")
+
+    fun getPreferXiaomiOnly(): Boolean = prefs.getBoolean("prefer_xiaomi_only", true)
+
+    fun setPreferXiaomiOnly(enabled: Boolean) {
+        prefs.edit().putBoolean("prefer_xiaomi_only", enabled).apply()
+    }
 
     val profileFlow: Flow<CardioGoalProfileEntity?> = dao.observeProfile()
     val dailyStepsFlow: Flow<List<CardioDailyStepsEntity>> = dao.observeAllDailySteps()
@@ -164,13 +174,17 @@ class CardioRepository(
     /**
      * Syncs steps, heart rate, active kcal, and workouts from Xiaomi Watch 2 / Mi Fitness via Health Connect.
      */
-    suspend fun syncFromHealthConnect(daysBack: Int = 10): Result<HealthConnectSyncReport> =
+    suspend fun syncFromHealthConnect(
+        daysBack: Int = 10,
+        preferXiaomiOnly: Boolean = getPreferXiaomiOnly()
+    ): Result<HealthConnectSyncReport> =
         withContext(Dispatchers.IO) {
             val profile = getProfileOrDefault()
             val reportRes = HealthConnectBridge.syncRecentData(
                 context = context,
                 daysBack = daysBack,
-                athleteWeightKg = profile.athleteWeightKg
+                athleteWeightKg = profile.athleteWeightKg,
+                preferXiaomiOnly = preferXiaomiOnly
             )
             reportRes.onSuccess { report ->
                 if (report.dailySteps.isNotEmpty()) {
@@ -275,6 +289,7 @@ class CardioViewModel(application: Application) : AndroidViewModel(application) 
     private val controlsFlow = MutableStateFlow(
         CardioControlsState(
             hcStatus = HealthConnectBridge.checkStatus(appContext),
+            preferXiaomiOnly = repo.getPreferXiaomiOnly(),
             hasLocationPermission = CardioTrackingService.hasLocationPermission(appContext)
         )
     )
@@ -340,7 +355,10 @@ class CardioViewModel(application: Application) : AndroidViewModel(application) 
             controlsFlow.update { it.copy(hasHealthPermissions = hcPerm) }
             if (hcPerm) {
                 controlsFlow.update { it.copy(isSyncingHealth = true) }
-                val res = repo.syncFromHealthConnect(daysBack = 10)
+                val res = repo.syncFromHealthConnect(
+                    daysBack = 10,
+                    preferXiaomiOnly = controlsFlow.value.preferXiaomiOnly
+                )
                 controlsFlow.update { it.copy(isSyncingHealth = false) }
                 if (!silent) {
                     res.onSuccess { report ->
@@ -353,6 +371,13 @@ class CardioViewModel(application: Application) : AndroidViewModel(application) 
                 showToast("Concede permisos de Health Connect primero", positive = false)
             }
         }
+    }
+
+    fun togglePreferXiaomiOnly() {
+        val next = !controlsFlow.value.preferXiaomiOnly
+        repo.setPreferXiaomiOnly(next)
+        controlsFlow.update { it.copy(preferXiaomiOnly = next) }
+        refreshPermissionsAndHealthSync(silent = false)
     }
 
     fun onHealthPermissionsResult(grantedSet: Set<String>) {
@@ -733,6 +758,7 @@ class CardioViewModel(application: Application) : AndroidViewModel(application) 
             hcStatus = ctrl.hcStatus,
             hasHealthPermissions = ctrl.hasHealthPermissions,
             isSyncingHealth = ctrl.isSyncingHealth,
+            preferXiaomiOnly = ctrl.preferXiaomiOnly,
             hasLocationPermission = ctrl.hasLocationPermission,
             todayIso = todayIso,
             profile = profile,

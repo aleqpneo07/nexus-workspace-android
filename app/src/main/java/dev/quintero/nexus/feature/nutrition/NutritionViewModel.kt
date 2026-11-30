@@ -61,6 +61,9 @@ data class NutritionUiState(
     val plateAiState: PlateAiUiState = PlateAiUiState.Idle,
     val geminiApiKey: String = "",
     val isApiKeyDialogOpen: Boolean = false,
+    val isTestingApiKey: Boolean = false,
+    val apiKeyTestMessage: String? = null,
+    val apiKeyTestSuccess: Boolean? = null,
     val isBackupDialogOpen: Boolean = false,
     val manualEntryMealType: MealType? = null,
     val toastMessage: String? = null,
@@ -197,22 +200,79 @@ class NutritionViewModel(application: Application) : AndroidViewModel(applicatio
         _uiState.update {
             it.copy(
                 isApiKeyDialogOpen = true,
-                geminiApiKey = repository.getGeminiApiKey()
+                geminiApiKey = repository.getGeminiApiKey(),
+                isTestingApiKey = false,
+                apiKeyTestMessage = null,
+                apiKeyTestSuccess = null
             )
         }
     }
 
     fun dismissApiKeyDialog() {
-        _uiState.update { it.copy(isApiKeyDialogOpen = false) }
+        _uiState.update {
+            it.copy(
+                isApiKeyDialogOpen = false,
+                isTestingApiKey = false,
+                apiKeyTestMessage = null,
+                apiKeyTestSuccess = null
+            )
+        }
+    }
+
+    fun testGeminiApiKey(candidateKey: String) {
+        val cleaned = candidateKey.trim().removeSurrounding("\"").removeSurrounding("'").filterNot { it.isWhitespace() }
+        if (cleaned.isEmpty()) {
+            _uiState.update {
+                it.copy(
+                    isTestingApiKey = false,
+                    apiKeyTestSuccess = false,
+                    apiKeyTestMessage = "Pega tu API Key de Google AI Studio (AIza...) antes de probar."
+                )
+            }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isTestingApiKey = true,
+                    apiKeyTestMessage = "Probando conexión con Gemini API...",
+                    apiKeyTestSuccess = null
+                )
+            }
+            val result = plateAiAnalyzer.testGeminiApiKey(cleaned)
+            result.fold(
+                onSuccess = { msg ->
+                    _uiState.update {
+                        it.copy(
+                            isTestingApiKey = false,
+                            apiKeyTestSuccess = true,
+                            apiKeyTestMessage = msg
+                        )
+                    }
+                },
+                onFailure = { err ->
+                    _uiState.update {
+                        it.copy(
+                            isTestingApiKey = false,
+                            apiKeyTestSuccess = false,
+                            apiKeyTestMessage = err.localizedMessage ?: "No se pudo validar la API Key"
+                        )
+                    }
+                }
+            )
+        }
     }
 
     fun saveGeminiApiKey(newKey: String) {
-        val cleaned = newKey.trim()
+        val cleaned = newKey.trim().removeSurrounding("\"").removeSurrounding("'").filterNot { it.isWhitespace() }
         repository.saveGeminiApiKey(cleaned)
         _uiState.update {
             it.copy(
                 geminiApiKey = cleaned,
-                isApiKeyDialogOpen = false
+                isApiKeyDialogOpen = false,
+                isTestingApiKey = false,
+                apiKeyTestMessage = null,
+                apiKeyTestSuccess = null
             )
         }
         if (cleaned.isNotEmpty()) {
