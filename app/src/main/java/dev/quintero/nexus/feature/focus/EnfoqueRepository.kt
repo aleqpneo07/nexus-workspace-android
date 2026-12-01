@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import dev.quintero.nexus.core.crypto.DeviceKeystoreCrypto
 import dev.quintero.nexus.core.crypto.SyncCryptoManager
 import dev.quintero.nexus.core.util.DateTimeHelper
 import com.squareup.moshi.Moshi
@@ -49,7 +50,7 @@ class EnfoqueRepository(
     val cloudAccountFlow: Flow<EnfoqueCloudAccount?> = context.enfoquePrefs.data.map { prefs ->
         val id = prefs[PrefKeys.ACCOUNT_IDENTIFIER].orEmpty()
         val topic = prefs[PrefKeys.ACCOUNT_TOPIC_ID].orEmpty()
-        val keyB64 = prefs[PrefKeys.ACCOUNT_KEY_B64].orEmpty()
+        val keyB64 = DeviceKeystoreCrypto.decryptSecret(prefs[PrefKeys.ACCOUNT_KEY_B64])
         if (id.isNotBlank() && topic.isNotBlank() && keyB64.isNotBlank()) {
             EnfoqueCloudAccount(id, topic, keyB64)
         } else {
@@ -89,7 +90,7 @@ class EnfoqueRepository(
         context.enfoquePrefs.edit {
             it[PrefKeys.ACCOUNT_IDENTIFIER] = account.identifier
             it[PrefKeys.ACCOUNT_TOPIC_ID] = account.topicId
-            it[PrefKeys.ACCOUNT_KEY_B64] = account.encryptionKeyBase64
+            it[PrefKeys.ACCOUNT_KEY_B64] = DeviceKeystoreCrypto.encryptSecret(account.encryptionKeyBase64)
         }
         return account
     }

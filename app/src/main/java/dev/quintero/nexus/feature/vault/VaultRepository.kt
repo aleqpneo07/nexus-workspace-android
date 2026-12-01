@@ -4,11 +4,19 @@ import android.content.Context
 import android.content.SharedPreferences
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
+import dev.quintero.nexus.core.crypto.DeviceKeystoreCrypto
 import kotlinx.coroutines.flow.Flow
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
+
+data class VaultSecurityConfig(
+    val lockEnabled: Boolean = false,
+    val hasCustomPin: Boolean = false,
+    val allowSystemCredential: Boolean = true,
+    val flagSecureEnabled: Boolean = true
+)
 
 class VaultRepository(
     private val context: Context,
@@ -108,8 +116,69 @@ class VaultRepository(
         context.assets.open(assetName).bufferedReader(Charsets.UTF_8).use { it.readText() }
     }.getOrNull()
 
+    fun getSecurityConfig(): VaultSecurityConfig {
+        val salt = DeviceKeystoreCrypto.readAndMigrateSecret(prefs, KEY_PIN_SALT)
+        val hash = DeviceKeystoreCrypto.readAndMigrateSecret(prefs, KEY_PIN_HASH)
+        val hasPin = salt.isNotBlank() && hash.isNotBlank()
+        val lockEnabled = prefs.getBoolean(KEY_LOCK_ENABLED, false)
+        return VaultSecurityConfig(
+            lockEnabled = lockEnabled && (hasPin || prefs.getBoolean(KEY_ALLOW_SYSTEM_CREDENTIAL, true)),
+            hasCustomPin = hasPin,
+            allowSystemCredential = prefs.getBoolean(KEY_ALLOW_SYSTEM_CREDENTIAL, true),
+            flagSecureEnabled = prefs.getBoolean(KEY_FLAG_SECURE_ENABLED, true)
+        )
+    }
+
+    fun configureCustomPin(pin: String) {
+        val clean = pin.trim()
+        require(clean.length in 4..8 && clean.all { it.isDigit() }) {
+            "El PIN debe tener entre 4 y 8 dígitos numéricos"
+        }
+        val salt = DeviceKeystoreCrypto.generateSaltHex(16)
+        val hash = DeviceKeystoreCrypto.hashPinPbkdf2(clean, salt)
+        DeviceKeystoreCrypto.writeEncryptedSecret(prefs, KEY_PIN_SALT, salt)
+        DeviceKeystoreCrypto.writeEncryptedSecret(prefs, KEY_PIN_HASH, hash)
+        prefs.edit()
+            .putBoolean(KEY_LOCK_ENABLED, true)
+            .apply()
+    }
+
+    fun verifyCustomPin(candidatePin: String): Boolean {
+        val salt = DeviceKeystoreCrypto.readAndMigrateSecret(prefs, KEY_PIN_SALT)
+        val expectedHash = DeviceKeystoreCrypto.readAndMigrateSecret(prefs, KEY_PIN_HASH)
+        return DeviceKeystoreCrypto.verifyPinPbkdf2(candidatePin.trim(), salt, expectedHash)
+    }
+
+    fun enableSystemCredentialLock() {
+        prefs.edit()
+            .putBoolean(KEY_LOCK_ENABLED, true)
+            .putBoolean(KEY_ALLOW_SYSTEM_CREDENTIAL, true)
+            .apply()
+    }
+
+    fun setAllowSystemCredential(allow: Boolean) {
+        prefs.edit().putBoolean(KEY_ALLOW_SYSTEM_CREDENTIAL, allow).apply()
+    }
+
+    fun disableLock() {
+        prefs.edit()
+            .putBoolean(KEY_LOCK_ENABLED, false)
+            .remove(KEY_PIN_SALT)
+            .remove(KEY_PIN_HASH)
+            .apply()
+    }
+
+    fun setFlagSecureEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_FLAG_SECURE_ENABLED, enabled).apply()
+    }
+
     companion object {
         private const val KEY_INITIAL_SEED_DONE = "vault_initial_seed_v1"
+        private const val KEY_LOCK_ENABLED = "vault_lock_enabled_v1"
+        private const val KEY_PIN_SALT = "vault_pin_salt_v1"
+        private const val KEY_PIN_HASH = "vault_pin_hash_v1"
+        private const val KEY_ALLOW_SYSTEM_CREDENTIAL = "vault_allow_sys_cred_v1"
+        private const val KEY_FLAG_SECURE_ENABLED = "vault_flag_secure_v1"
         private const val PERSONAL_SEED_ASSET = "vault.json"
         private const val DEMO_SEED_ASSET = "demo_vault.json"
     }

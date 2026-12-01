@@ -1,10 +1,14 @@
 package dev.quintero.nexus.feature.vault
 
+import android.app.Activity
+import android.app.KeyguardManager
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.net.Uri
+import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -35,8 +39,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Backspace
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
@@ -79,9 +85,12 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -91,18 +100,23 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.quintero.nexus.core.design.ConflictWarningRed
+import dev.quintero.nexus.core.design.DoomEmerald
 import dev.quintero.nexus.core.design.ElectricIndigoBright
 import dev.quintero.nexus.core.design.ExamLimeSoft
 import dev.quintero.nexus.core.design.JetBrainsMonoFontFamily
 import dev.quintero.nexus.core.design.MinimalHairline
 import dev.quintero.nexus.core.design.MoonlightCyan
-import dev.quintero.nexus.core.design.NexusKpiTile
 import dev.quintero.nexus.core.design.NexusIcons
+import dev.quintero.nexus.core.design.NexusKpiTile
+import dev.quintero.nexus.core.design.NexusMinimalIconBadge
 import dev.quintero.nexus.core.design.NexusModuleTopBar
 import dev.quintero.nexus.core.design.NightBgDeep
 import dev.quintero.nexus.core.design.NightCardElevated
@@ -110,6 +124,7 @@ import dev.quintero.nexus.core.design.NightCardSurface
 import dev.quintero.nexus.core.design.NightGlassHighlight
 import dev.quintero.nexus.core.design.NightSubtleElevated
 import dev.quintero.nexus.core.design.NocturnalAmber
+import dev.quintero.nexus.core.design.ObsidianGlass
 import dev.quintero.nexus.core.design.SyncSuccessGreen
 import dev.quintero.nexus.core.design.TextMoonlight
 import dev.quintero.nexus.core.design.TextMutedSlate
@@ -121,6 +136,12 @@ import dev.quintero.nexus.core.util.BackupShareHelper
 import dev.quintero.nexus.core.util.DateTimeHelper
 import dev.quintero.nexus.feature.schedule.UniversityScheduleRepository
 import kotlinx.coroutines.delay
+
+private tailrec fun Context.findActivityOrNull(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivityOrNull()
+    else -> null
+}
 
 fun VaultCategory.iconVector(): ImageVector = when (this) {
     VaultCategory.COMMAND -> Icons.Outlined.Code
@@ -154,6 +175,53 @@ fun VaultModuleScreen(
 
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val activity = remember(context) { context.findActivityOrNull() }
+    val keyguardManager = remember(context) {
+        context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+    }
+    val isDeviceSecure = keyguardManager?.isDeviceSecure == true
+
+    // Prevent screenshots & hide Recents thumbnail while inside Bóveda rápida
+    val flagSecureActive = state.securityConfig.flagSecureEnabled
+    DisposableEffect(activity, flagSecureActive) {
+        val window = activity?.window
+        if (window != null && flagSecureActive) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
+        onDispose {
+            window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
+    }
+
+    // Auto-lock Vault cleanly when navigating back to the Hub
+    DisposableEffect(viewModel) {
+        onDispose {
+            viewModel.onVaultScreenLeft()
+        }
+    }
+
+    val deviceAuthLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            viewModel.unlockWithSystemCredential()
+        } else {
+            viewModel.showToast("Autenticación cancelada", positive = false)
+        }
+    }
+
+    val launchDeviceCredential: () -> Unit = {
+        @Suppress("DEPRECATION")
+        val confirmIntent = keyguardManager?.createConfirmDeviceCredentialIntent(
+            "Bóveda rápida · Nexus Prime",
+            "Confirma con el PIN o patrón de tu dispositivo"
+        )
+        if (confirmIntent != null) {
+            deviceAuthLauncher.launch(confirmIntent)
+        } else {
+            viewModel.showToast("Configura un PIN/patrón en los ajustes de Android", positive = false)
+        }
+    }
 
     LaunchedEffect(state.toastMessage) {
         if (state.toastMessage != null) {
@@ -201,64 +269,88 @@ fun VaultModuleScreen(
                 onBackToHub = onBackToHub,
                 backTestTag = "vault_back_to_hub",
                 actions = {
-                    if (state.revealedIds.isNotEmpty()) {
+                    if (!state.isVaultLocked) {
+                        if (state.revealedIds.isNotEmpty()) {
+                            Surface(
+                                onClick = viewModel::lockAllSecrets,
+                                shape = CircleShape,
+                                color = NocturnalAmber.copy(alpha = 0.14f),
+                                border = BorderStroke(1.dp, NocturnalAmber.copy(alpha = 0.4f)),
+                                modifier = Modifier.size(36.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.VisibilityOff,
+                                        contentDescription = "Ocultar secretos visibles",
+                                        tint = NocturnalAmber,
+                                        modifier = Modifier.size(17.dp)
+                                    )
+                                }
+                            }
+                        }
+
                         Surface(
-                            onClick = viewModel::lockAllSecrets,
+                            onClick = viewModel::openSecurityDialog,
                             shape = CircleShape,
-                            color = NocturnalAmber.copy(alpha = 0.14f),
-                            border = BorderStroke(1.dp, NocturnalAmber.copy(alpha = 0.4f)),
+                            color = if (state.securityConfig.lockEnabled) DoomEmerald.copy(alpha = 0.14f) else ObsidianGlass,
+                            border = BorderStroke(
+                                0.85.dp,
+                                if (state.securityConfig.lockEnabled) DoomEmerald.copy(alpha = 0.45f) else MinimalHairline
+                            ),
+                            modifier = Modifier
+                                .size(36.dp)
+                                .testTag("vault_security_btn")
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Lock,
+                                    contentDescription = "Seguridad de Bóveda",
+                                    tint = if (state.securityConfig.lockEnabled) DoomEmerald else TextStarlight,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+
+                        Surface(
+                            onClick = viewModel::openBackupDialog,
+                            shape = CircleShape,
+                            color = NightCardSurface,
+                            border = BorderStroke(1.dp, MinimalHairline),
                             modifier = Modifier.size(36.dp)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
-                                    imageVector = Icons.Outlined.VisibilityOff,
-                                    contentDescription = "Ocultar secretos visibles",
-                                    tint = NocturnalAmber,
+                                    imageVector = Icons.Outlined.Backup,
+                                    contentDescription = "Backup JSON",
+                                    tint = TextStarlight,
                                     modifier = Modifier.size(17.dp)
                                 )
                             }
                         }
-                    }
 
-                    Surface(
-                        onClick = viewModel::openBackupDialog,
-                        shape = CircleShape,
-                        color = NightCardSurface,
-                        border = BorderStroke(1.dp, MinimalHairline),
-                        modifier = Modifier.size(36.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Outlined.Backup,
-                                contentDescription = "Backup JSON",
-                                tint = TextStarlight,
-                                modifier = Modifier.size(17.dp)
-                            )
-                        }
-                    }
-
-                    Surface(
-                        onClick = { viewModel.openNewEntryEditor() },
-                        shape = RoundedCornerShape(50),
-                        color = VaultVioletSoft,
-                        modifier = Modifier.testTag("vault_add_btn")
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        Surface(
+                            onClick = { viewModel.openNewEntryEditor() },
+                            shape = RoundedCornerShape(50),
+                            color = VaultVioletSoft,
+                            modifier = Modifier.testTag("vault_add_btn")
                         ) {
-                            Icon(
-                                imageVector = Icons.Filled.Add,
-                                contentDescription = null,
-                                tint = Color(0xFF0E091A),
-                                modifier = Modifier.size(15.dp)
-                            )
-                            Text(
-                                text = "Nuevo",
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                color = Color(0xFF0E091A)
-                            )
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Add,
+                                    contentDescription = null,
+                                    tint = Color(0xFF0E091A),
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Text(
+                                    text = "Nuevo",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = Color(0xFF0E091A)
+                                )
+                            }
                         }
                     }
                 }
@@ -270,13 +362,23 @@ fun VaultModuleScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .navigationBarsPadding(),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
+            if (state.isVaultLocked) {
+                VaultLockScreen(
+                    securityConfig = state.securityConfig,
+                    isDeviceSecure = isDeviceSecure,
+                    pinErrorMessage = state.pinErrorMessage,
+                    lockoutUntilMillis = state.pinLockoutUntilMillis,
+                    onSubmitPin = viewModel::unlockWithCustomPin,
+                    onRequestDeviceCredential = launchDeviceCredential
+                )
+            } else {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .navigationBarsPadding(),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
                 item(key = "vault_kpis") {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -386,6 +488,7 @@ fun VaultModuleScreen(
                     }
                 }
             }
+            }
 
             // Toast Notification
             AnimatedVisibility(
@@ -415,7 +518,7 @@ fun VaultModuleScreen(
         }
     }
 
-    if (state.editorDraft != null) {
+    if (!state.isVaultLocked && state.editorDraft != null) {
         VaultEntryEditorSheet(
             draft = state.editorDraft!!,
             onUpdate = viewModel::updateEditorDraft,
@@ -425,7 +528,7 @@ fun VaultModuleScreen(
         )
     }
 
-    if (state.showBackupDialog) {
+    if (!state.isVaultLocked && state.showBackupDialog) {
         VaultBackupDialog(
             entriesCount = state.totalCount,
             onDismiss = viewModel::dismissBackupDialog,
@@ -449,6 +552,387 @@ fun VaultModuleScreen(
             }
         )
     }
+
+    if (!state.isVaultLocked && state.showSecurityDialog) {
+        VaultSecuritySettingsDialog(
+            config = state.securityConfig,
+            isDeviceSecure = isDeviceSecure,
+            onDismiss = viewModel::dismissSecurityDialog,
+            onSavePin = viewModel::configureCustomPinLock,
+            onEnableSystemOnlyLock = viewModel::enableSystemCredentialLock,
+            onToggleAllowSystemFallback = viewModel::setAllowSystemCredentialFallback,
+            onToggleFlagSecure = viewModel::toggleFlagSecure,
+            onLockNow = viewModel::lockVaultNow,
+            onDisableLock = viewModel::disableVaultLock
+        )
+    }
+}
+
+@Composable
+private fun VaultLockScreen(
+    securityConfig: VaultSecurityConfig,
+    isDeviceSecure: Boolean,
+    pinErrorMessage: String?,
+    lockoutUntilMillis: Long,
+    onSubmitPin: (String) -> Unit,
+    onRequestDeviceCredential: () -> Unit
+) {
+    var pinBuffer by remember { mutableStateOf("") }
+    var remainingSecs by remember(lockoutUntilMillis) { mutableStateOf(0L) }
+
+    LaunchedEffect(lockoutUntilMillis) {
+        while (lockoutUntilMillis > System.currentTimeMillis()) {
+            remainingSecs = ((lockoutUntilMillis - System.currentTimeMillis()) / 1000L).coerceAtLeast(1L)
+            delay(500L)
+        }
+        remainingSecs = 0L
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .navigationBarsPadding()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 24.dp, vertical = 20.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        Spacer(modifier = Modifier.height(8.dp))
+        NexusMinimalIconBadge(
+            icon = NexusIcons.Vault,
+            accentColor = VaultVioletSoft,
+            containerSize = 60.dp,
+            iconSize = 28.dp,
+            cornerRadius = 18.dp
+        )
+
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(
+                text = "Bóveda protegida",
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                color = TextMoonlight
+            )
+            Text(
+                text = if (securityConfig.hasCustomPin) {
+                    "Introduce tu PIN táctil (sin usar lector de huellas)"
+                } else {
+                    "Desbloquea con el PIN o patrón de tu dispositivo"
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = TextMutedSlate,
+                textAlign = TextAlign.Center
+            )
+        }
+
+        if (securityConfig.hasCustomPin) {
+            // Visual PIN indicator dots
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(vertical = 4.dp)
+            ) {
+                val totalDots = pinBuffer.length.coerceAtLeast(4).coerceAtMost(8)
+                repeat(totalDots) { idx ->
+                    val filled = idx < pinBuffer.length
+                    Box(
+                        modifier = Modifier
+                            .size(13.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (filled) VaultVioletSoft else ObsidianGlass
+                            )
+                            .border(
+                                1.dp,
+                                if (filled) VaultVioletSoft else MinimalHairline,
+                                CircleShape
+                            )
+                    )
+                }
+            }
+
+            if (!pinErrorMessage.isNullOrBlank()) {
+                Text(
+                    text = if (remainingSecs > 0L) "Espera ${remainingSecs}s antes de reintentar" else pinErrorMessage,
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = ConflictWarningRed,
+                    textAlign = TextAlign.Center
+                )
+            }
+
+            // Ergonomic 3x4 Stark Obsidian numeric keypad
+            val rows = listOf(
+                listOf("1", "2", "3"),
+                listOf("4", "5", "6"),
+                listOf("7", "8", "9"),
+                listOf("DEL", "0", "OK")
+            )
+            Column(
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.width(264.dp)
+            ) {
+                rows.forEach { row ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        row.forEach { key ->
+                            val isAction = key == "OK" || key == "DEL"
+                            val enabled = remainingSecs == 0L && (key != "OK" || pinBuffer.length >= 4)
+                            Surface(
+                                onClick = {
+                                    when (key) {
+                                        "DEL" -> if (pinBuffer.isNotEmpty()) pinBuffer = pinBuffer.dropLast(1)
+                                        "OK" -> {
+                                            if (pinBuffer.length >= 4) {
+                                                val attempt = pinBuffer
+                                                pinBuffer = ""
+                                                onSubmitPin(attempt)
+                                            }
+                                        }
+                                        else -> if (pinBuffer.length < 8) pinBuffer += key
+                                    }
+                                },
+                                enabled = enabled,
+                                shape = RoundedCornerShape(16.dp),
+                                color = when {
+                                    key == "OK" && enabled -> VaultVioletSoft
+                                    isAction -> ObsidianGlass
+                                    else -> NightCardSurface
+                                },
+                                border = BorderStroke(
+                                    0.85.dp,
+                                    if (key == "OK" && enabled) VaultVioletSoft else MinimalHairline
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(54.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    if (key == "DEL") {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Outlined.Backspace,
+                                            contentDescription = "Borrar dígito",
+                                            tint = TextStarlight,
+                                            modifier = Modifier.size(19.dp)
+                                        )
+                                    } else {
+                                        Text(
+                                            text = key,
+                                            style = MaterialTheme.typography.titleMedium.copy(
+                                                fontFamily = JetBrainsMonoFontFamily,
+                                                fontWeight = FontWeight.Bold
+                                            ),
+                                            color = if (key == "OK" && enabled) Color(0xFF0E091A) else TextMoonlight
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if ((securityConfig.allowSystemCredential || !securityConfig.hasCustomPin) && isDeviceSecure) {
+            OutlinedButton(
+                onClick = onRequestDeviceCredential,
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(0.85.dp, VaultVioletSoft.copy(alpha = 0.45f)),
+                modifier = Modifier.fillMaxWidth(0.85f)
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Key,
+                    contentDescription = null,
+                    tint = VaultVioletSoft,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "Usar PIN o patrón del móvil",
+                    color = TextMoonlight,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun VaultSecuritySettingsDialog(
+    config: VaultSecurityConfig,
+    isDeviceSecure: Boolean,
+    onDismiss: () -> Unit,
+    onSavePin: (String, String) -> Unit,
+    onEnableSystemOnlyLock: () -> Unit,
+    onToggleAllowSystemFallback: (Boolean) -> Unit,
+    onToggleFlagSecure: (Boolean) -> Unit,
+    onLockNow: () -> Unit,
+    onDisableLock: () -> Unit
+) {
+    var pinInput by remember { mutableStateOf("") }
+    var confirmPinInput by remember { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = NightCardSurface,
+        titleContentColor = TextMoonlight,
+        textContentColor = TextStarlight,
+        title = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Lock,
+                    contentDescription = null,
+                    tint = VaultVioletSoft,
+                    modifier = Modifier.size(20.dp)
+                )
+                Text(
+                    text = "Seguridad · Bóveda rápida",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                )
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = if (config.lockEnabled) {
+                        "Bloqueo activo al entrar. Optimizado para cristal antiespía (sin depender del lector de huellas)."
+                    } else {
+                        "Configura un PIN táctil rápido (cifrado PBKDF2 + Android Keystore) o usa el PIN/patrón de tu móvil al entrar."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextMutedSlate
+                )
+
+                // Anti-screenshot FLAG_SECURE toggle
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Anti-capturas y multitarea oculta",
+                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = TextMoonlight
+                        )
+                        Text(
+                            text = "Activa FLAG_SECURE solo dentro de la Bóveda",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TextMutedSlate
+                        )
+                    }
+                    Switch(
+                        checked = config.flagSecureEnabled,
+                        onCheckedChange = onToggleFlagSecure,
+                        colors = SwitchDefaults.colors(checkedThumbColor = DoomEmerald)
+                    )
+                }
+
+                if (config.hasCustomPin && isDeviceSecure) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Permitir PIN/patrón del móvil",
+                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = TextMoonlight
+                            )
+                            Text(
+                                text = "Botón alternativo en la pantalla de bloqueo",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = TextMutedSlate
+                            )
+                        }
+                        Switch(
+                            checked = config.allowSystemCredential,
+                            onCheckedChange = onToggleAllowSystemFallback,
+                            colors = SwitchDefaults.colors(checkedThumbColor = VaultVioletSoft)
+                        )
+                    }
+                }
+
+                OutlinedTextField(
+                    value = pinInput,
+                    onValueChange = { v -> pinInput = v.filter { it.isDigit() }.take(8) },
+                    label = { Text(if (config.hasCustomPin) "Nuevo PIN táctil (4–8 dígitos)" else "Crear PIN táctil (4–8 dígitos)") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = confirmPinInput,
+                    onValueChange = { v -> confirmPinInput = v.filter { it.isDigit() }.take(8) },
+                    label = { Text("Repetir PIN táctil") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Button(
+                    onClick = { onSavePin(pinInput, confirmPinInput) },
+                    enabled = pinInput.length >= 4 && pinInput == confirmPinInput,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = VaultVioletSoft,
+                        contentColor = Color(0xFF0E091A)
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = if (config.hasCustomPin) "Actualizar PIN de Bóveda" else "Activar bloqueo con PIN",
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+
+                if (isDeviceSecure && !config.lockEnabled) {
+                    OutlinedButton(
+                        onClick = onEnableSystemOnlyLock,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Bloquear solo con PIN/patrón del móvil", color = TextMoonlight)
+                    }
+                }
+
+                if (config.lockEnabled) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = onLockNow,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Bloquear ahora", color = NocturnalAmber)
+                        }
+                        TextButton(
+                            onClick = onDisableLock,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Desactivar bloqueo", color = ConflictWarningRed)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cerrar", color = TextStarlight)
+            }
+        }
+    )
 }
 
 @Composable

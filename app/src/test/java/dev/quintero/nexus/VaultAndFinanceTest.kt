@@ -6,6 +6,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.sqlite.db.SupportSQLiteOpenHelper
 import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
 import androidx.test.core.app.ApplicationProvider
+import dev.quintero.nexus.core.crypto.DeviceKeystoreCrypto
 import dev.quintero.nexus.core.database.NexusDatabase
 import dev.quintero.nexus.feature.finance.FinanceCategory
 import dev.quintero.nexus.feature.finance.FinanceDomainHelper
@@ -294,6 +295,33 @@ class VaultAndFinanceTest {
         assertNull(finMerge.mergedExpenses.find { it.id == "e-del" })
         assertEquals(14.5, finMerge.mergedExpenses.first().amountEuros, 0.01)
         assertEquals("Gym Pro", finMerge.mergedSubscriptions.first().name)
+    }
+
+    @Test
+    fun deviceKeystoreCrypto_andVaultPinLock_hashVerifyAndMigrateSecrets() {
+        val rawPrefs = context.getSharedPreferences("test_sec_prefs", Context.MODE_PRIVATE)
+        rawPrefs.edit().putString("api_key", "AIzaSyTestSecretKey123").commit()
+
+        val migratedRead = DeviceKeystoreCrypto.readAndMigrateSecret(rawPrefs, "api_key")
+        assertEquals("AIzaSyTestSecretKey123", migratedRead)
+        val storedAfterMigration = rawPrefs.getString("api_key", "").orEmpty()
+        assertTrue(DeviceKeystoreCrypto.isEncrypted(storedAfterMigration))
+        assertFalse(storedAfterMigration.contains("AIzaSy"))
+        assertEquals("AIzaSyTestSecretKey123", DeviceKeystoreCrypto.decryptSecret(storedAfterMigration))
+
+        val repo = VaultRepository(context, db.vaultDao())
+        assertFalse(repo.getSecurityConfig().lockEnabled)
+
+        repo.configureCustomPin("2580")
+        val cfg = repo.getSecurityConfig()
+        assertTrue(cfg.lockEnabled)
+        assertTrue(cfg.hasCustomPin)
+        assertTrue(repo.verifyCustomPin("2580"))
+        assertFalse(repo.verifyCustomPin("0000"))
+
+        repo.disableLock()
+        assertFalse(repo.getSecurityConfig().lockEnabled)
+        assertFalse(repo.verifyCustomPin("2580"))
     }
 
     private fun readTableColumns(db: SupportSQLiteDatabase, tableName: String): Map<String, String> {

@@ -2,6 +2,18 @@
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="sharedpref" path="nexus_cloud_prefs.xml" />
+        <exclude domain="sharedpref" path="nexus_nutrition_prefs.xml" />
+        <exclude domain="sharedpref" path="nexus_vault_prefs.xml" />
+        <exclude domain="file" path="datastore/nexus_oauth_prefs.preferences_pb" />
         <exclude domain="file" path="datastore/nightplanner_oauth_prefs.preferences_pb" />
+        <exclude domain="file" path="datastore/nexus_focus_prefs.preferences_pb" />
     </cloud-backup>
+    <device-transfer>
+        <exclude domain="sharedpref" path="nexus_cloud_prefs.xml" />
+        <exclude domain="sharedpref" path="nexus_nutrition_prefs.xml" />
+        <exclude domain="sharedpref" path="nexus_vault_prefs.xml" />
+        <exclude domain="file" path="datastore/nexus_oauth_prefs.preferences_pb" />
+        <exclude domain="file" path="datastore/nightplanner_oauth_prefs.preferences_pb" />
+        <exclude domain="file" path="datastore/nexus_focus_prefs.preferences_pb" />
+    </device-transfer>
 </data-extraction-rules>

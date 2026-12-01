@@ -34,6 +34,12 @@ private data class VaultControlsState(
     val searchQuery: String = "",
     val revealedIds: Set<String> = emptySet(),
     val globalLockActive: Boolean = true,
+    val securityConfig: VaultSecurityConfig = VaultSecurityConfig(),
+    val isVaultLocked: Boolean = false,
+    val showSecurityDialog: Boolean = false,
+    val pinFailedAttempts: Int = 0,
+    val pinLockoutUntilMillis: Long = 0L,
+    val pinErrorMessage: String? = null,
     val editorDraft: VaultEditorDraft? = null,
     val showBackupDialog: Boolean = false,
     val toastMessage: String? = null,
@@ -50,6 +56,12 @@ data class VaultUiState(
     val searchQuery: String = "",
     val revealedIds: Set<String> = emptySet(),
     val globalLockActive: Boolean = true,
+    val securityConfig: VaultSecurityConfig = VaultSecurityConfig(),
+    val isVaultLocked: Boolean = false,
+    val showSecurityDialog: Boolean = false,
+    val pinFailedAttempts: Int = 0,
+    val pinLockoutUntilMillis: Long = 0L,
+    val pinErrorMessage: String? = null,
     val totalCount: Int = 0,
     val pinnedCount: Int = 0,
     val secretsCount: Int = 0,
@@ -65,8 +77,14 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     private val db = NexusDatabase.getInstance(application)
     private val repo = VaultRepository(application, db.vaultDao())
     private val syncManager = MisCosasCloudSyncManager.getInstance(application)
+    private val initialSecurity = repo.getSecurityConfig()
 
-    private val controlsFlow = MutableStateFlow(VaultControlsState())
+    private val controlsFlow = MutableStateFlow(
+        VaultControlsState(
+            securityConfig = initialSecurity,
+            isVaultLocked = initialSecurity.lockEnabled
+        )
+    )
 
     val uiState: StateFlow<VaultUiState> = combine(
         repo.entriesFlow,
@@ -95,6 +113,12 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             searchQuery = ctrl.searchQuery,
             revealedIds = ctrl.revealedIds,
             globalLockActive = ctrl.globalLockActive,
+            securityConfig = ctrl.securityConfig,
+            isVaultLocked = ctrl.isVaultLocked,
+            showSecurityDialog = ctrl.showSecurityDialog,
+            pinFailedAttempts = ctrl.pinFailedAttempts,
+            pinLockoutUntilMillis = ctrl.pinLockoutUntilMillis,
+            pinErrorMessage = ctrl.pinErrorMessage,
             totalCount = entries.size,
             pinnedCount = entries.count { it.isPinned },
             secretsCount = entries.count { it.isSecret },
@@ -293,5 +317,173 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
 
     fun clearToast() {
         controlsFlow.update { it.copy(toastMessage = null) }
+    }
+
+    fun openSecurityDialog() {
+        controlsFlow.update {
+            it.copy(
+                showSecurityDialog = true,
+                securityConfig = repo.getSecurityConfig()
+            )
+        }
+    }
+
+    fun dismissSecurityDialog() {
+        controlsFlow.update { it.copy(showSecurityDialog = false) }
+    }
+
+    fun configureCustomPinLock(newPin: String, confirmPin: String) {
+        val clean = newPin.trim()
+        val confirm = confirmPin.trim()
+        if (clean.length !in 4..8 || !clean.all { it.isDigit() }) {
+            showToast("El PIN debe tener entre 4 y 8 dígitos numéricos", positive = false)
+            return
+        }
+        if (clean != confirm) {
+            showToast("Los PIN no coinciden", positive = false)
+            return
+        }
+        repo.configureCustomPin(clean)
+        controlsFlow.update {
+            it.copy(
+                securityConfig = repo.getSecurityConfig(),
+                isVaultLocked = false,
+                showSecurityDialog = false,
+                pinFailedAttempts = 0,
+                pinLockoutUntilMillis = 0L,
+                pinErrorMessage = null,
+                toastMessage = "Bloqueo por PIN PBKDF2 activado en Bóveda",
+                toastPositive = true
+            )
+        }
+    }
+
+    fun enableSystemCredentialLock() {
+        repo.enableSystemCredentialLock()
+        controlsFlow.update {
+            it.copy(
+                securityConfig = repo.getSecurityConfig(),
+                isVaultLocked = false,
+                showSecurityDialog = false,
+                pinFailedAttempts = 0,
+                pinLockoutUntilMillis = 0L,
+                pinErrorMessage = null,
+                toastMessage = "Bloqueo con PIN/Patrón del móvil activado",
+                toastPositive = true
+            )
+        }
+    }
+
+    fun setAllowSystemCredentialFallback(allow: Boolean) {
+        repo.setAllowSystemCredential(allow)
+        controlsFlow.update {
+            it.copy(securityConfig = repo.getSecurityConfig())
+        }
+    }
+
+    fun disableVaultLock() {
+        repo.disableLock()
+        controlsFlow.update {
+            it.copy(
+                securityConfig = repo.getSecurityConfig(),
+                isVaultLocked = false,
+                showSecurityDialog = false,
+                pinFailedAttempts = 0,
+                pinLockoutUntilMillis = 0L,
+                pinErrorMessage = null,
+                toastMessage = "Bloqueo al entrar desactivado",
+                toastPositive = true
+            )
+        }
+    }
+
+    fun toggleFlagSecure(enabled: Boolean) {
+        repo.setFlagSecureEnabled(enabled)
+        controlsFlow.update {
+            it.copy(
+                securityConfig = repo.getSecurityConfig(),
+                toastMessage = if (enabled) "Anti-capturas activo en Bóveda" else "Anti-capturas desactivado en Bóveda",
+                toastPositive = true
+            )
+        }
+    }
+
+    fun unlockWithCustomPin(candidatePin: String) {
+        val now = System.currentTimeMillis()
+        val curr = controlsFlow.value
+        if (curr.pinLockoutUntilMillis > now) {
+            val secs = ((curr.pinLockoutUntilMillis - now) / 1000L).coerceAtLeast(1L)
+            controlsFlow.update {
+                it.copy(pinErrorMessage = "Demasiados intentos. Espera ${secs}s.")
+            }
+            return
+        }
+        if (repo.verifyCustomPin(candidatePin)) {
+            controlsFlow.update {
+                it.copy(
+                    isVaultLocked = false,
+                    pinFailedAttempts = 0,
+                    pinLockoutUntilMillis = 0L,
+                    pinErrorMessage = null
+                )
+            }
+        } else {
+            val nextFails = curr.pinFailedAttempts + 1
+            val lockoutUntil = if (nextFails >= 5) now + 30_000L else 0L
+            val msg = if (lockoutUntil > 0L) {
+                "PIN incorrecto (5 intentos). Espera 30s."
+            } else {
+                "PIN incorrecto (${5 - nextFails} intentos antes de pausa)."
+            }
+            controlsFlow.update {
+                it.copy(
+                    pinFailedAttempts = if (lockoutUntil > 0L) 0 else nextFails,
+                    pinLockoutUntilMillis = lockoutUntil,
+                    pinErrorMessage = msg
+                )
+            }
+        }
+    }
+
+    fun unlockWithSystemCredential() {
+        controlsFlow.update {
+            it.copy(
+                isVaultLocked = false,
+                pinFailedAttempts = 0,
+                pinLockoutUntilMillis = 0L,
+                pinErrorMessage = null
+            )
+        }
+    }
+
+    fun lockVaultNow() {
+        val cfg = repo.getSecurityConfig()
+        if (!cfg.lockEnabled) {
+            openSecurityDialog()
+            return
+        }
+        controlsFlow.update {
+            it.copy(
+                isVaultLocked = true,
+                revealedIds = emptySet(),
+                showSecurityDialog = false,
+                pinErrorMessage = null,
+                toastMessage = "Bóveda bloqueada",
+                toastPositive = true
+            )
+        }
+    }
+
+    fun onVaultScreenLeft() {
+        val cfg = controlsFlow.value.securityConfig
+        if (cfg.lockEnabled) {
+            controlsFlow.update {
+                it.copy(
+                    isVaultLocked = true,
+                    revealedIds = emptySet(),
+                    pinErrorMessage = null
+                )
+            }
+        }
     }
 }

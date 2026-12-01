@@ -2,6 +2,7 @@ package dev.quintero.nexus.sync
 
 import android.content.Context
 import android.content.SharedPreferences
+import dev.quintero.nexus.core.crypto.DeviceKeystoreCrypto
 import dev.quintero.nexus.core.crypto.SyncCryptoManager
 import dev.quintero.nexus.core.database.NexusDatabase
 import dev.quintero.nexus.feature.exams.ExamRepository
@@ -119,7 +120,7 @@ class MisCosasCloudSyncManager private constructor(context: Context) {
 
     private fun loadInitialState(): MisCosasSyncUiState {
         val id = prefs.getString(KEY_IDENTIFIER, "").orEmpty()
-        val keyB64 = prefs.getString(KEY_AES_KEY_B64, "").orEmpty()
+        val keyB64 = DeviceKeystoreCrypto.readAndMigrateSecret(prefs, KEY_AES_KEY_B64)
         val keyBytes = SyncCryptoManager.decodeKeyBase64(keyB64)
         val enfoqueTopic = prefs.getString(KEY_ENFOQUE_TOPIC, "").orEmpty()
         val entrenoTopic = prefs.getString(KEY_ENTRENO_TOPIC, "").orEmpty()
@@ -210,7 +211,7 @@ class MisCosasCloudSyncManager private constructor(context: Context) {
                 activeKeyBytes = keyBytes
                 prefs.edit()
                     .putString(KEY_IDENTIFIER, cleanId)
-                    .putString(KEY_AES_KEY_B64, keyB64)
+                    .putString(KEY_AES_KEY_B64, DeviceKeystoreCrypto.encryptSecret(keyB64))
                     .putString(KEY_ENFOQUE_TOPIC, enfoqueTopic)
                     .putString(KEY_ENTRENO_TOPIC, entrenoTopic)
                     .putString(KEY_NIGHT_TOPIC, nightTopic)

@@ -203,7 +203,7 @@ object SyncCryptoManager {
 /**
  * Pure Kotlin RFC-4648 Base64 codec independent of Android SDK level and Robolectric shadows.
  */
-private object Base64Codec {
+internal object Base64Codec {
     private const val ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
     private val DECODE_TABLE = IntArray(256) { -1 }.apply {
         ALPHABET.forEachIndexed { index, c -> this[c.code] = index }

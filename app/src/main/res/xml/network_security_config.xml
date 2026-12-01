@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!-- Force HTTPS across all endpoints; cleartext HTTP is blocked at OS level -->
+    <base-config cleartextTrafficPermitted="false" />
+</network-security-config>

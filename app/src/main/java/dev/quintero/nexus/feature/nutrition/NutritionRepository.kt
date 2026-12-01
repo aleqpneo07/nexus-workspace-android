@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import dev.quintero.nexus.BuildConfig
+import dev.quintero.nexus.core.crypto.DeviceKeystoreCrypto
 import dev.quintero.nexus.core.util.DateTimeHelper
 import kotlinx.coroutines.flow.Flow
 import java.time.Instant
@@ -30,12 +31,12 @@ class NutritionRepository(
     val allDailyMetricsFlow: Flow<List<NutritionDailyMetricEntity>> = dao.observeAllDailyMetrics()
 
     fun getGeminiApiKey(): String {
-        val stored = prefs.getString(KEY_GEMINI_API_KEY, null)?.trim().orEmpty()
+        val stored = DeviceKeystoreCrypto.readAndMigrateSecret(prefs, KEY_GEMINI_API_KEY)
         return stored.ifEmpty { BuildConfig.DEFAULT_GEMINI_API_KEY.trim() }
     }
 
     fun saveGeminiApiKey(apiKey: String) {
-        prefs.edit().putString(KEY_GEMINI_API_KEY, apiKey.trim()).apply()
+        DeviceKeystoreCrypto.writeEncryptedSecret(prefs, KEY_GEMINI_API_KEY, apiKey)
     }
 
     suspend fun ensureSeededIfEmpty() {
