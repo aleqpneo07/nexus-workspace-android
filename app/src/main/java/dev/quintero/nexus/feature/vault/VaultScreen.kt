@@ -5,10 +5,8 @@ import android.app.KeyguardManager
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import android.content.ContextWrapper
 import android.content.Intent
 import android.net.Uri
-import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -137,12 +135,6 @@ import dev.quintero.nexus.core.util.DateTimeHelper
 import dev.quintero.nexus.feature.schedule.UniversityScheduleRepository
 import kotlinx.coroutines.delay
 
-private tailrec fun Context.findActivityOrNull(): Activity? = when (this) {
-    is Activity -> this
-    is ContextWrapper -> baseContext.findActivityOrNull()
-    else -> null
-}
-
 fun VaultCategory.iconVector(): ImageVector = when (this) {
     VaultCategory.COMMAND -> Icons.Outlined.Code
     VaultCategory.SSH_LAB -> Icons.Outlined.Terminal
@@ -167,7 +159,9 @@ private fun copyToClipboard(context: Context, label: String, text: String) {
 @Composable
 fun VaultModuleScreen(
     viewModel: VaultViewModel,
-    onBackToHub: () -> Unit
+    onBackToHub: () -> Unit,
+    isAppPinEnabled: Boolean = false,
+    onOpenAppSecurity: (() -> Unit)? = null
 ) {
     BackHandler(enabled = true) {
         onBackToHub()
@@ -175,25 +169,12 @@ fun VaultModuleScreen(
 
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    val activity = remember(context) { context.findActivityOrNull() }
     val keyguardManager = remember(context) {
         context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
     }
     val isDeviceSecure = keyguardManager?.isDeviceSecure == true
 
-    // Prevent screenshots & hide Recents thumbnail while inside Bóveda rápida
-    val flagSecureActive = state.securityConfig.flagSecureEnabled
-    DisposableEffect(activity, flagSecureActive) {
-        val window = activity?.window
-        if (window != null && flagSecureActive) {
-            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        }
-        onDispose {
-            window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        }
-    }
-
-    // Auto-lock Vault cleanly when navigating back to the Hub
+    // Auto-lock Vault cleanly if optional per-Vault lock is enabled
     DisposableEffect(viewModel) {
         onDispose {
             viewModel.onVaultScreenLeft()
@@ -290,12 +271,26 @@ fun VaultModuleScreen(
                         }
 
                         Surface(
-                            onClick = viewModel::openSecurityDialog,
+                            onClick = {
+                                if (onOpenAppSecurity != null && !state.securityConfig.lockEnabled) {
+                                    onOpenAppSecurity()
+                                } else {
+                                    viewModel.openSecurityDialog()
+                                }
+                            },
                             shape = CircleShape,
-                            color = if (state.securityConfig.lockEnabled) DoomEmerald.copy(alpha = 0.14f) else ObsidianGlass,
+                            color = if (isAppPinEnabled || state.securityConfig.lockEnabled) {
+                                DoomEmerald.copy(alpha = 0.14f)
+                            } else {
+                                ObsidianGlass
+                            },
                             border = BorderStroke(
                                 0.85.dp,
-                                if (state.securityConfig.lockEnabled) DoomEmerald.copy(alpha = 0.45f) else MinimalHairline
+                                if (isAppPinEnabled || state.securityConfig.lockEnabled) {
+                                    DoomEmerald.copy(alpha = 0.45f)
+                                } else {
+                                    MinimalHairline
+                                }
                             ),
                             modifier = Modifier
                                 .size(36.dp)
@@ -304,8 +299,12 @@ fun VaultModuleScreen(
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
                                     imageVector = Icons.Outlined.Lock,
-                                    contentDescription = "Seguridad de Bóveda",
-                                    tint = if (state.securityConfig.lockEnabled) DoomEmerald else TextStarlight,
+                                    contentDescription = "Seguridad",
+                                    tint = if (isAppPinEnabled || state.securityConfig.lockEnabled) {
+                                        DoomEmerald
+                                    } else {
+                                        TextStarlight
+                                    },
                                     modifier = Modifier.size(16.dp)
                                 )
                             }

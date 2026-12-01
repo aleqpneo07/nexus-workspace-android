@@ -7,6 +7,7 @@ import androidx.sqlite.db.SupportSQLiteOpenHelper
 import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
 import androidx.test.core.app.ApplicationProvider
 import dev.quintero.nexus.core.crypto.DeviceKeystoreCrypto
+import dev.quintero.nexus.core.crypto.NexusAppSecurityManager
 import dev.quintero.nexus.core.database.NexusDatabase
 import dev.quintero.nexus.feature.finance.FinanceCategory
 import dev.quintero.nexus.feature.finance.FinanceDomainHelper
@@ -322,6 +323,22 @@ class VaultAndFinanceTest {
         repo.disableLock()
         assertFalse(repo.getSecurityConfig().lockEnabled)
         assertFalse(repo.verifyCustomPin("2580"))
+
+        val appSec = NexusAppSecurityManager.getInstance(context)
+        appSec.disablePinLock()
+        assertFalse(appSec.currentConfig.isPinEnabled)
+
+        appSec.configureSixDigitPin("190426")
+        assertTrue(appSec.currentConfig.isPinEnabled)
+        assertTrue(appSec.verifySixDigitPin("190426"))
+        assertFalse(appSec.verifySixDigitPin("000000"))
+
+        appSec.setRelockTimeoutSeconds(30)
+        assertFalse(appSec.shouldRelockOnForeground(10_000L, 25_000L))
+        assertTrue(appSec.shouldRelockOnForeground(10_000L, 45_000L))
+
+        appSec.disablePinLock()
+        assertFalse(appSec.currentConfig.isPinEnabled)
     }
 
     private fun readTableColumns(db: SupportSQLiteDatabase, tableName: String): Map<String, String> {

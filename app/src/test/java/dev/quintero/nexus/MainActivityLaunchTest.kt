@@ -28,6 +28,7 @@ class MainActivityLaunchTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithText("NEXUS PRIME").assertIsDisplayed()
         composeRule.onNodeWithTag("hub_sync_pill").assertIsDisplayed()
+        composeRule.onNodeWithTag("hub_jarvis_security_pill").assertIsDisplayed()
         composeRule.onNodeWithTag("hub_tactical_pager").assertIsDisplayed()
     }
 }

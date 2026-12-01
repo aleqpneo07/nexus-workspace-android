@@ -36,6 +36,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.CloudDone
 import androidx.compose.material.icons.outlined.CloudOff
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.LockOpen
 import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -77,6 +79,7 @@ import androidx.compose.ui.unit.sp
 import dev.quintero.nexus.BuildConfig
 import dev.quintero.nexus.R
 import dev.quintero.nexus.core.design.ArcReactorCyan
+import dev.quintero.nexus.core.design.JarvisReactorOrb
 import dev.quintero.nexus.core.design.CalendarImportedPurple
 import dev.quintero.nexus.core.design.CardioOrangeSoft
 import dev.quintero.nexus.core.design.ConflictWarningRed
@@ -273,7 +276,12 @@ fun MisCosasHubScreen(
     vaultUiState: VaultUiState = VaultUiState(),
     financeUiState: FinanceUiState = FinanceUiState(),
     usageUiState: UsageUiState = UsageUiState(),
-    cardioUiState: CardioUiState = CardioUiState()
+    cardioUiState: CardioUiState = CardioUiState(),
+    isAppPinEnabled: Boolean = false,
+    showPinSetupBanner: Boolean = false,
+    onOpenSecuritySettings: () -> Unit = {},
+    onOpenPinSetup: () -> Unit = {},
+    onDismissPinSetupBanner: () -> Unit = {}
 ) {
     val todayHuman = DateTimeHelper.formatFullDayShortEs(DateTimeHelper.todayIso())
     val uniLive = remember { UniversityScheduleRepository.resolveLiveStatus() }
@@ -525,6 +533,40 @@ fun MisCosasHubScreen(
                                     modifier = Modifier.weight(1f)
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
+                                Surface(
+                                    onClick = onOpenSecuritySettings,
+                                    shape = RoundedCornerShape(50),
+                                    color = ObsidianGlass,
+                                    border = BorderStroke(
+                                        0.85.dp,
+                                        if (isAppPinEnabled) DoomEmerald.copy(alpha = 0.34f) else ArcReactorCyan.copy(alpha = 0.34f)
+                                    ),
+                                    modifier = Modifier.testTag("hub_jarvis_security_pill")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = if (isAppPinEnabled) Icons.Outlined.Lock else Icons.Outlined.LockOpen,
+                                            contentDescription = "Seguridad J.A.R.V.I.S.",
+                                            tint = if (isAppPinEnabled) DoomEmerald else ArcReactorCyan,
+                                            modifier = Modifier.size(12.dp)
+                                        )
+                                        Text(
+                                            text = if (isAppPinEnabled) "J.A.R.V.I.S." else "PIN 6d",
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontFamily = JetBrainsMonoFontFamily,
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.SemiBold
+                                            ),
+                                            color = TextMoonlight,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                                Spacer(modifier = Modifier.width(6.dp))
                                 MinimalHubCloudPill(
                                     syncState = syncState,
                                     onOpenDialog = { showCloudDialog = true },
@@ -608,6 +650,78 @@ fun MisCosasHubScreen(
                                     }
                                 }
                                 NexusEmblemBadge(modifier = Modifier.size(52.dp))
+                            }
+                        }
+                    }
+
+                    if (showPinSetupBanner && !isAppPinEnabled) {
+                        item(key = "hub_jarvis_pin_banner") {
+                            Surface(
+                                shape = rememberArmorShape(12.dp),
+                                color = NightCardSurface,
+                                border = BorderStroke(0.9.dp, ArcReactorCyan.copy(alpha = 0.42f)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    JarvisReactorOrb(
+                                        filledSegments = 0,
+                                        accentColor = ArcReactorCyan,
+                                        isActivePulse = true,
+                                        modifier = Modifier.size(46.dp)
+                                    )
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                                    ) {
+                                        Text(
+                                            text = "J.A.R.V.I.S. // ACCESO EXTERNO",
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontFamily = JetBrainsMonoFontFamily,
+                                                fontSize = 9.5.sp,
+                                                letterSpacing = 0.9.sp,
+                                                fontWeight = FontWeight.Bold
+                                            ),
+                                            color = ArcReactorCyan
+                                        )
+                                        Text(
+                                            text = "Establece tu PIN de 6 dígitos al abrir la app (sin huella).",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = TextMoonlight
+                                        )
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier.padding(top = 4.dp)
+                                        ) {
+                                            Surface(
+                                                onClick = onOpenPinSetup,
+                                                shape = RoundedCornerShape(9.dp),
+                                                color = ArcReactorCyan
+                                            ) {
+                                                Text(
+                                                    text = "Crear PIN 6 dígitos",
+                                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                                    color = Color(0xFF04141F),
+                                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp)
+                                                )
+                                            }
+                                            Text(
+                                                text = "Más tarde",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = TextMutedSlate,
+                                                modifier = Modifier
+                                                    .clickable(onClick = onDismissPinSetupBanner)
+                                                    .padding(horizontal = 6.dp, vertical = 6.dp)
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
                     }

@@ -2,6 +2,7 @@ package dev.quintero.nexus
 
 import android.content.Intent
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -56,6 +57,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -71,6 +73,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.quintero.nexus.BuildConfig
+import dev.quintero.nexus.core.crypto.NexusAppSecurityManager
+import dev.quintero.nexus.core.design.JarvisAccessGateScreen
+import dev.quintero.nexus.core.design.JarvisGateMode
+import dev.quintero.nexus.core.design.JarvisSecuritySettingsDialog
 import dev.quintero.nexus.feature.focus.EnfoqueModuleScreen
 import dev.quintero.nexus.feature.focus.EnfoqueViewModel
 import dev.quintero.nexus.feature.hub.MiHorarioModuleWrapper
@@ -134,9 +140,16 @@ class MainActivity : ComponentActivity() {
     private val oAuthNavigationTick = MutableStateFlow(0)
     private val requestedModuleTick = MutableStateFlow<Pair<MisCosasModule, Int>?>(null)
     private val syncManager by lazy { MisCosasCloudSyncManager.getInstance(applicationContext) }
+    private val appSecurityManager by lazy { NexusAppSecurityManager.getInstance(applicationContext) }
+    private var isAppLockedState by mutableStateOf(false)
+    private var lastBackgroundedAtMillis: Long = 0L
 
     override fun onStart() {
         super.onStart()
+        if (appSecurityManager.shouldRelockOnForeground(lastBackgroundedAtMillis)) {
+            isAppLockedState = true
+        }
+        lastBackgroundedAtMillis = 0L
         syncManager.onAppForegroundStart()
         workoutViewModel.refreshTodayDateIfNeeded()
         bodyProgressViewModel.refreshTodayDateIfNeeded()
@@ -148,6 +161,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        lastBackgroundedAtMillis = System.currentTimeMillis()
         syncManager.onAppForegroundStop()
         super.onStop()
     }
@@ -155,6 +169,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         UniversityScheduleRepository.initialize(this)
         super.onCreate(savedInstanceState)
+        isAppLockedState = appSecurityManager.currentConfig.isPinEnabled
         enableEdgeToEdge()
         checkOAuthRedirectIntent(intent)
 
@@ -171,10 +186,27 @@ class MainActivity : ComponentActivity() {
                 val usageState by usageViewModel.uiState.collectAsStateWithLifecycle()
                 val cardioState by cardioViewModel.uiState.collectAsStateWithLifecycle()
                 val cloudSyncState by syncManager.syncState.collectAsStateWithLifecycle()
+                val securityConfig by appSecurityManager.configFlow.collectAsStateWithLifecycle()
                 val oAuthTick by oAuthNavigationTick.collectAsStateWithLifecycle()
                 val moduleRequest by requestedModuleTick.collectAsStateWithLifecycle()
 
                 var activeModule by rememberSaveable { mutableStateOf(MisCosasModule.HUB) }
+                var showJarvisPinSetup by rememberSaveable { mutableStateOf(false) }
+                var showSecuritySettingsDialog by rememberSaveable { mutableStateOf(false) }
+
+                val shouldSecureWindow = isAppLockedState ||
+                    showJarvisPinSetup ||
+                    securityConfig.flagSecureAppWide ||
+                    (activeModule == MisCosasModule.BOVEDA && securityConfig.flagSecureInVault)
+
+                DisposableEffect(shouldSecureWindow) {
+                    if (shouldSecureWindow) {
+                        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                    } else {
+                        window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                    }
+                    onDispose { }
+                }
 
                 LaunchedEffect(oAuthTick) {
                     if (oAuthTick > 0) {
@@ -188,106 +220,161 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                Crossfade(targetState = activeModule, label = "mis_cosas_nav") { module ->
-                    when (module) {
-                        MisCosasModule.HUB -> {
-                            MisCosasHubScreen(
-                                nightUiState = nightState,
-                                workoutUiState = workoutState,
-                                enfoqueUiState = enfoqueState,
-                                onOpenModule = { target -> activeModule = target },
-                                syncState = cloudSyncState,
-                                onConnectCloud = { id, pin, cb -> syncManager.connectAccount(id, pin, cb) },
-                                onSyncNow = { cb -> syncManager.syncAllNow(cb) },
-                                onDisconnectCloud = { syncManager.disconnectAccount() },
-                                bodyProgressUiState = bodyProgressState,
-                                nutritionUiState = nutritionState,
-                                examsUiState = examsState,
-                                vaultUiState = vaultState,
-                                financeUiState = financeState,
-                                usageUiState = usageState,
-                                cardioUiState = cardioState
-                            )
-                        }
+                when {
+                    isAppLockedState -> {
+                        JarvisAccessGateScreen(
+                            mode = JarvisGateMode.UNLOCK,
+                            allowSystemCredentialFallback = securityConfig.allowSystemCredentialFallback,
+                            onVerifyPin = appSecurityManager::verifySixDigitPin,
+                            onUnlockSuccess = { isAppLockedState = false }
+                        )
+                    }
 
-                        MisCosasModule.MI_HORARIO -> {
-                            MiHorarioModuleWrapper(
-                                onBackToHub = { activeModule = MisCosasModule.HUB },
-                                onCreateTaskFromClass = { subject, isPractice ->
-                                    viewModel.prefillTaskFromUniClass(subject, isPractice)
-                                    activeModule = MisCosasModule.NIGHT_PLANNER
+                    showJarvisPinSetup -> {
+                        JarvisAccessGateScreen(
+                            mode = JarvisGateMode.SETUP_SIX_DIGIT_PIN,
+                            onPinConfigured = { newPin ->
+                                appSecurityManager.configureSixDigitPin(newPin)
+                                showJarvisPinSetup = false
+                                isAppLockedState = false
+                            },
+                            onCancelSetup = { showJarvisPinSetup = false }
+                        )
+                    }
+
+                    else -> {
+                        Crossfade(targetState = activeModule, label = "mis_cosas_nav") { module ->
+                            when (module) {
+                                MisCosasModule.HUB -> {
+                                    MisCosasHubScreen(
+                                        nightUiState = nightState,
+                                        workoutUiState = workoutState,
+                                        enfoqueUiState = enfoqueState,
+                                        onOpenModule = { target -> activeModule = target },
+                                        syncState = cloudSyncState,
+                                        onConnectCloud = { id, pin, cb -> syncManager.connectAccount(id, pin, cb) },
+                                        onSyncNow = { cb -> syncManager.syncAllNow(cb) },
+                                        onDisconnectCloud = { syncManager.disconnectAccount() },
+                                        bodyProgressUiState = bodyProgressState,
+                                        nutritionUiState = nutritionState,
+                                        examsUiState = examsState,
+                                        vaultUiState = vaultState,
+                                        financeUiState = financeState,
+                                        usageUiState = usageState,
+                                        cardioUiState = cardioState,
+                                        isAppPinEnabled = securityConfig.isPinEnabled,
+                                        showPinSetupBanner = !securityConfig.isPinEnabled && !securityConfig.setupPromptDismissed,
+                                        onOpenSecuritySettings = { showSecuritySettingsDialog = true },
+                                        onOpenPinSetup = { showJarvisPinSetup = true },
+                                        onDismissPinSetupBanner = appSecurityManager::dismissSetupPrompt
+                                    )
                                 }
-                            )
+
+                                MisCosasModule.MI_HORARIO -> {
+                                    MiHorarioModuleWrapper(
+                                        onBackToHub = { activeModule = MisCosasModule.HUB },
+                                        onCreateTaskFromClass = { subject, isPractice ->
+                                            viewModel.prefillTaskFromUniClass(subject, isPractice)
+                                            activeModule = MisCosasModule.NIGHT_PLANNER
+                                        }
+                                    )
+                                }
+
+                                MisCosasModule.ENTRENO -> {
+                                    WorkoutModuleScreen(
+                                        viewModel = workoutViewModel,
+                                        onBackToHub = { activeModule = MisCosasModule.HUB }
+                                    )
+                                }
+
+                                MisCosasModule.NIGHT_PLANNER -> {
+                                    NightPlannerAppRoot(
+                                        state = nightState,
+                                        viewModel = viewModel,
+                                        onBackToHub = { activeModule = MisCosasModule.HUB }
+                                    )
+                                }
+
+                                MisCosasModule.ENFOQUE -> {
+                                    EnfoqueModuleScreen(
+                                        viewModel = enfoqueViewModel,
+                                        onBackToHub = { activeModule = MisCosasModule.HUB }
+                                    )
+                                }
+
+                                MisCosasModule.PROGRESO_FISICO -> {
+                                    BodyProgressModuleScreen(
+                                        viewModel = bodyProgressViewModel,
+                                        onBackToHub = { activeModule = MisCosasModule.HUB }
+                                    )
+                                }
+
+                                MisCosasModule.NUTRICION -> {
+                                    NutritionModuleScreen(
+                                        viewModel = nutritionViewModel,
+                                        onBackToHub = { activeModule = MisCosasModule.HUB }
+                                    )
+                                }
+
+                                MisCosasModule.FECHAS -> {
+                                    ExamsModuleScreen(
+                                        viewModel = examsViewModel,
+                                        onBackToHub = { activeModule = MisCosasModule.HUB }
+                                    )
+                                }
+
+                                MisCosasModule.BOVEDA -> {
+                                    VaultModuleScreen(
+                                        viewModel = vaultViewModel,
+                                        onBackToHub = { activeModule = MisCosasModule.HUB },
+                                        isAppPinEnabled = securityConfig.isPinEnabled,
+                                        onOpenAppSecurity = { showSecuritySettingsDialog = true }
+                                    )
+                                }
+
+                                MisCosasModule.FINANZAS -> {
+                                    FinanceModuleScreen(
+                                        viewModel = financeViewModel,
+                                        onBackToHub = { activeModule = MisCosasModule.HUB }
+                                    )
+                                }
+
+                                MisCosasModule.USO -> {
+                                    UsageModuleScreen(
+                                        viewModel = usageViewModel,
+                                        onBackToHub = { activeModule = MisCosasModule.HUB }
+                                    )
+                                }
+
+                                MisCosasModule.CARDIO -> {
+                                    CardioModuleScreen(
+                                        viewModel = cardioViewModel,
+                                        onBackToHub = { activeModule = MisCosasModule.HUB }
+                                    )
+                                }
+                            }
                         }
 
-                        MisCosasModule.ENTRENO -> {
-                            WorkoutModuleScreen(
-                                viewModel = workoutViewModel,
-                                onBackToHub = { activeModule = MisCosasModule.HUB }
-                            )
-                        }
-
-                        MisCosasModule.NIGHT_PLANNER -> {
-                            NightPlannerAppRoot(
-                                state = nightState,
-                                viewModel = viewModel,
-                                onBackToHub = { activeModule = MisCosasModule.HUB }
-                            )
-                        }
-
-                        MisCosasModule.ENFOQUE -> {
-                            EnfoqueModuleScreen(
-                                viewModel = enfoqueViewModel,
-                                onBackToHub = { activeModule = MisCosasModule.HUB }
-                            )
-                        }
-
-                        MisCosasModule.PROGRESO_FISICO -> {
-                            BodyProgressModuleScreen(
-                                viewModel = bodyProgressViewModel,
-                                onBackToHub = { activeModule = MisCosasModule.HUB }
-                            )
-                        }
-
-                        MisCosasModule.NUTRICION -> {
-                            NutritionModuleScreen(
-                                viewModel = nutritionViewModel,
-                                onBackToHub = { activeModule = MisCosasModule.HUB }
-                            )
-                        }
-
-                        MisCosasModule.FECHAS -> {
-                            ExamsModuleScreen(
-                                viewModel = examsViewModel,
-                                onBackToHub = { activeModule = MisCosasModule.HUB }
-                            )
-                        }
-
-                        MisCosasModule.BOVEDA -> {
-                            VaultModuleScreen(
-                                viewModel = vaultViewModel,
-                                onBackToHub = { activeModule = MisCosasModule.HUB }
-                            )
-                        }
-
-                        MisCosasModule.FINANZAS -> {
-                            FinanceModuleScreen(
-                                viewModel = financeViewModel,
-                                onBackToHub = { activeModule = MisCosasModule.HUB }
-                            )
-                        }
-
-                        MisCosasModule.USO -> {
-                            UsageModuleScreen(
-                                viewModel = usageViewModel,
-                                onBackToHub = { activeModule = MisCosasModule.HUB }
-                            )
-                        }
-
-                        MisCosasModule.CARDIO -> {
-                            CardioModuleScreen(
-                                viewModel = cardioViewModel,
-                                onBackToHub = { activeModule = MisCosasModule.HUB }
+                        if (showSecuritySettingsDialog) {
+                            JarvisSecuritySettingsDialog(
+                                config = securityConfig,
+                                onDismiss = { showSecuritySettingsDialog = false },
+                                onOpenPinSetup = {
+                                    showSecuritySettingsDialog = false
+                                    showJarvisPinSetup = true
+                                },
+                                onSelectTimeoutSeconds = appSecurityManager::setRelockTimeoutSeconds,
+                                onToggleDeviceFallback = appSecurityManager::setAllowSystemCredentialFallback,
+                                onToggleFlagSecureInVault = appSecurityManager::setFlagSecureInVault,
+                                onToggleFlagSecureAppWide = appSecurityManager::setFlagSecureAppWide,
+                                onLockNow = {
+                                    showSecuritySettingsDialog = false
+                                    isAppLockedState = true
+                                },
+                                onDisablePin = {
+                                    appSecurityManager.disablePinLock()
+                                    showSecuritySettingsDialog = false
+                                }
                             )
                         }
                     }
