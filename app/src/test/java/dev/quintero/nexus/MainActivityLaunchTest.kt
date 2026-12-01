@@ -4,6 +4,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import dev.quintero.nexus.feature.schedule.UniversityScheduleRepository
 import org.junit.After
@@ -25,6 +26,9 @@ class MainActivityLaunchTest {
 
     @Test
     fun mainActivity_launchesAndRendersWithoutCrash() {
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("arc_reactor_ignition_screen").assertIsDisplayed()
+        composeRule.onNodeWithTag("arc_reactor_ignition_screen").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithText("NEXUS PRIME").assertIsDisplayed()
         composeRule.onNodeWithTag("hub_sync_pill").assertIsDisplayed()

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.NexusWorkspace" parent="android:Theme.DeviceDefault.NoActionBar">
+        <item name="android:windowBackground">#FF0A0C10</item>
+        <item name="android:windowSplashScreenBackground">#FF0A0C10</item>
+    </style>
+</resources>
