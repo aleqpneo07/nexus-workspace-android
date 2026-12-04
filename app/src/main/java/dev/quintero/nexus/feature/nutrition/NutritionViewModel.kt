@@ -23,8 +23,8 @@ import java.util.UUID
 
 enum class NutritionTab(val labelEs: String) {
     TODAY("Diario"),
-    SCANNER("Código / QR"),
     AI_PHOTO("Foto IA"),
+    SCANNER("Escáner"),
     GOALS("Metas")
 }
 
@@ -66,6 +66,7 @@ data class NutritionUiState(
     val apiKeyTestSuccess: Boolean? = null,
     val isBackupDialogOpen: Boolean = false,
     val manualEntryMealType: MealType? = null,
+    val editingMealLog: NutritionMealLogEntity? = null,
     val toastMessage: String? = null,
     val toastPositive: Boolean = true
 ) {
@@ -86,6 +87,26 @@ data class NutritionUiState(
 
     val selectedConsumedFatG: Int
         get() = selectedDateMeals.sumOf { it.fatG }
+
+    val recentUniqueFoods: List<NutritionMealLogEntity>
+        get() = NutritionDomainHelper.extractRecentUniqueFoods(allMealLogs, limit = 8)
+
+    val recentAiPlates: List<NutritionMealLogEntity>
+        get() = NutritionDomainHelper.extractRecentAiPlates(allMealLogs, limit = 5)
+
+    val recentScannedFoods: List<NutritionMealLogEntity>
+        get() = NutritionDomainHelper.extractRecentScannedBarcodes(allMealLogs, limit = 6)
+
+    val previousDayMeals: List<NutritionMealLogEntity>
+        get() {
+            val prevIso = DateTimeHelper.addDaysToIso(selectedDateIso, -1)
+            return allMealLogs.filter { it.dateIso == prevIso }
+        }
+
+    val previousLoggedWeightKg: Double?
+        get() = allDailyMetrics.firstOrNull {
+            it.dateIso < selectedDateIso && it.loggedWeightKg != null
+        }?.loggedWeightKg
 }
 
 class NutritionViewModel(application: Application) : AndroidViewModel(application) {
@@ -194,6 +215,14 @@ class NutritionViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun dismissManualEntryDialog() {
         _uiState.update { it.copy(manualEntryMealType = null) }
+    }
+
+    fun openEditMealDialog(entry: NutritionMealLogEntity) {
+        _uiState.update { it.copy(editingMealLog = entry) }
+    }
+
+    fun dismissEditMealDialog() {
+        _uiState.update { it.copy(editingMealLog = null) }
     }
 
     fun openApiKeyDialog() {
@@ -365,7 +394,79 @@ class NutritionViewModel(application: Application) : AndroidViewModel(applicatio
             repository.deleteMealLog(id)
             syncManager.markNutritionMealDeleted(id)
             withContext(Dispatchers.Main) {
+                _uiState.update {
+                    if (it.editingMealLog?.id == id) it.copy(editingMealLog = null) else it
+                }
                 showToast("Alimento eliminado")
+            }
+        }
+    }
+
+    fun updateMealLog(updated: NutritionMealLogEntity) {
+        val sanitized = updated.copy(
+            foodName = updated.foodName.trim().ifEmpty { "Alimento" },
+            brandOrSource = updated.brandOrSource.trim().ifEmpty { "Manual" },
+            servingGrams = updated.servingGrams.coerceIn(1, 5000),
+            calories = updated.calories.coerceIn(0, 10000),
+            proteinG = updated.proteinG.coerceIn(0, 1000),
+            carbsG = updated.carbsG.coerceIn(0, 1000),
+            fatG = updated.fatG.coerceIn(0, 1000),
+            updatedAtMillis = System.currentTimeMillis()
+        )
+        viewModelScope.launch(Dispatchers.IO) {
+            repository.saveMealLog(sanitized)
+            syncManager.notifyLocalMutation(SyncModule.NUTRICION)
+            withContext(Dispatchers.Main) {
+                _uiState.update { it.copy(editingMealLog = null) }
+                showToast("Actualizado: ${sanitized.foodName} (${sanitized.servingGrams} g)")
+            }
+        }
+    }
+
+    fun duplicateMealLogToSelectedDate(
+        source: NutritionMealLogEntity,
+        targetMealType: MealType? = null,
+        returnToTodayTab: Boolean = false
+    ) {
+        val resolvedMeal = targetMealType ?: MealType.fromName(source.mealType)
+        _uiState.update { it.copy(editingMealLog = null) }
+        logFoodItem(
+            mealType = resolvedMeal,
+            foodName = source.foodName,
+            brandOrSource = source.brandOrSource,
+            servingGrams = source.servingGrams,
+            calories = source.calories,
+            proteinG = source.proteinG,
+            carbsG = source.carbsG,
+            fatG = source.fatG,
+            barcode = source.barcode,
+            ingredientsSummary = source.ingredientsSummary,
+            nutriScore = source.nutriScore,
+            returnToTodayTab = returnToTodayTab
+        )
+    }
+
+    fun repeatPreviousDayMeals() {
+        val targetDate = selectedDateFlow.value
+        val prevDate = DateTimeHelper.addDaysToIso(targetDate, -1)
+        val prevMeals = _uiState.value.allMealLogs.filter { it.dateIso == prevDate }
+        if (prevMeals.isEmpty()) {
+            showToast("No hay comidas registradas el día anterior", positive = false)
+            return
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            val baseTime = System.currentTimeMillis()
+            prevMeals.forEachIndexed { idx, src ->
+                val cloned = src.copy(
+                    id = "meal-$targetDate-${UUID.randomUUID().toString().take(8)}",
+                    dateIso = targetDate,
+                    updatedAtMillis = baseTime + idx
+                )
+                repository.saveMealLog(cloned)
+            }
+            syncManager.notifyLocalMutation(SyncModule.NUTRICION)
+            withContext(Dispatchers.Main) {
+                showToast("Copiadas ${prevMeals.size} comidas del día anterior")
             }
         }
     }
@@ -508,6 +609,21 @@ class NutritionViewModel(application: Application) : AndroidViewModel(applicatio
     fun resetScannerState() {
         lastScannedRawCode = null
         _uiState.update { it.copy(scannerState = ScannerUiState.Idle) }
+    }
+
+    fun searchOrLookupSmart(rawQuery: String) {
+        val trimmed = rawQuery.trim()
+        if (trimmed.isEmpty()) {
+            _uiState.update {
+                it.copy(scannerState = ScannerUiState.Error("Escribe un código EAN/QR o el nombre de un alimento."))
+            }
+            return
+        }
+        if (NutritionDomainHelper.looksLikeBarcodeOrQrPayload(trimmed)) {
+            lookupBarcode(trimmed)
+        } else {
+            searchOpenFoodFactsByName(trimmed)
+        }
     }
 
     fun analyzePlatePhoto(bitmap: Bitmap?, userHint: String = "") {

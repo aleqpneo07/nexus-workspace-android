@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
+import android.graphics.Matrix
 import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
@@ -17,13 +18,21 @@ import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ExperimentalGetImage
 import androidx.camera.core.ImageAnalysis
+import androidx.camera.core.ImageCapture
+import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
@@ -42,15 +51,14 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -58,37 +66,36 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.Calculate
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FlashOff
 import androidx.compose.material.icons.filled.FlashOn
-import androidx.compose.material.icons.filled.LocalDrink
-import androidx.compose.material.icons.filled.MonitorWeight
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.QrCodeScanner
-import androidx.compose.material.icons.filled.Restaurant
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Timeline
 import androidx.compose.material.icons.outlined.Backup
+import androidx.compose.material.icons.outlined.Bedtime
+import androidx.compose.material.icons.outlined.Bolt
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.FreeBreakfast
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Restaurant
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -110,10 +117,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -122,6 +134,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -138,26 +151,28 @@ import com.google.zxing.DecodeHintType
 import com.google.zxing.MultiFormatReader
 import com.google.zxing.PlanarYUVLuminanceSource
 import com.google.zxing.common.HybridBinarizer
-import dev.quintero.nexus.core.design.ConflictWarningRed
-import dev.quintero.nexus.core.design.ElectricIndigoBright
-import dev.quintero.nexus.core.design.EnfoqueCoralSoft
+import dev.quintero.nexus.core.design.ArcReactorCyan
+import dev.quintero.nexus.core.design.DoomEmerald
+import dev.quintero.nexus.core.design.JetBrainsMonoFontFamily
 import dev.quintero.nexus.core.design.MinimalHairline
-import dev.quintero.nexus.core.design.MoonlightCyan
+import dev.quintero.nexus.core.design.NexusHudBackdrop
 import dev.quintero.nexus.core.design.NexusIcons
 import dev.quintero.nexus.core.design.NexusModuleTopBar
 import dev.quintero.nexus.core.design.NightBgDeep
 import dev.quintero.nexus.core.design.NightCardElevated
 import dev.quintero.nexus.core.design.NightCardSurface
-import dev.quintero.nexus.core.design.NocturnalAmber
-import dev.quintero.nexus.core.design.NocturnalAmberContainer
-import dev.quintero.nexus.core.design.SyncSuccessGreen
+import dev.quintero.nexus.core.design.ObsidianGlass
+import dev.quintero.nexus.core.design.StarkCrimson
+import dev.quintero.nexus.core.design.StarkGold
 import dev.quintero.nexus.core.design.TextMoonlight
 import dev.quintero.nexus.core.design.TextMutedSlate
 import dev.quintero.nexus.core.design.TextStarlight
+import dev.quintero.nexus.core.design.TitaniumSilver
 import dev.quintero.nexus.core.util.BackupShareHelper
 import dev.quintero.nexus.core.util.DateTimeHelper
 import java.util.EnumMap
 import java.util.Locale
+import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -191,6 +206,7 @@ fun NutritionModuleScreen(
 
     BackHandler {
         when {
+            state.editingMealLog != null -> viewModel.dismissEditMealDialog()
             state.manualEntryMealType != null -> viewModel.dismissManualEntryDialog()
             state.isApiKeyDialogOpen -> viewModel.dismissApiKeyDialog()
             state.isBackupDialogOpen -> viewModel.dismissBackupDialog()
@@ -245,6 +261,8 @@ fun NutritionModuleScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
+            NexusHudBackdrop()
+
             when (state.activeTab) {
                 NutritionTab.TODAY -> {
                     NutritionDailyDashboardContent(
@@ -255,18 +273,52 @@ fun NutritionModuleScreen(
                         onOpenScanner = { meal -> viewModel.selectTab(NutritionTab.SCANNER, meal) },
                         onOpenAiPhoto = { meal -> viewModel.selectTab(NutritionTab.AI_PHOTO, meal) },
                         onOpenManualAdd = { meal -> viewModel.openManualEntryDialog(meal) },
-                        onDeleteMealLog = viewModel::deleteMealLog,
+                        onEditMealLog = viewModel::openEditMealDialog,
+                        onQuickRepeatFood = { entry ->
+                            viewModel.duplicateMealLogToSelectedDate(entry, returnToTodayTab = false)
+                        },
+                        onRepeatPreviousDay = viewModel::repeatPreviousDayMeals,
                         onAddWaterMl = viewModel::addWaterMl,
                         onEditWeightClick = { showWeightDialog = true }
+                    )
+                }
+
+                NutritionTab.AI_PHOTO -> {
+                    NutritionPlateAiContent(
+                        plateAiState = state.plateAiState,
+                        recentAiPlates = state.recentAiPlates,
+                        defaultMealType = state.defaultTargetMealType,
+                        hasGeminiKey = state.geminiApiKey.isNotBlank(),
+                        onOpenApiKeyDialog = viewModel::openApiKeyDialog,
+                        onAnalyzePhoto = viewModel::analyzePlatePhoto,
+                        onResetAiState = viewModel::resetPlateAiState,
+                        onQuickRepeatAiPlate = { entry ->
+                            viewModel.duplicateMealLogToSelectedDate(entry, returnToTodayTab = true)
+                        },
+                        onLogAnalyzedPlate = { mealType, dishName, grams, kcal, pro, carb, fat, ingredients ->
+                            viewModel.logFoodItem(
+                                mealType = mealType,
+                                foodName = dishName,
+                                brandOrSource = "Gemini IA · Foto",
+                                servingGrams = grams,
+                                calories = kcal,
+                                proteinG = pro,
+                                carbsG = carb,
+                                fatG = fat,
+                                ingredientsSummary = ingredients,
+                                returnToTodayTab = true
+                            )
+                        }
                     )
                 }
 
                 NutritionTab.SCANNER -> {
                     NutritionBarcodeScannerContent(
                         scannerState = state.scannerState,
+                        recentScannedFoods = state.recentScannedFoods,
                         defaultMealType = state.defaultTargetMealType,
                         onLookupBarcode = viewModel::lookupBarcode,
-                        onSearchByName = viewModel::searchOpenFoodFactsByName,
+                        onSmartSearch = viewModel::searchOrLookupSmart,
                         onSelectProduct = viewModel::selectProductFromSearch,
                         onResetScanner = viewModel::resetScannerState,
                         onShowError = { msg -> viewModel.showToast(msg, positive = false) },
@@ -284,34 +336,7 @@ fun NutritionModuleScreen(
                                 nutriScore = product.nutriScore.orEmpty(),
                                 returnToTodayTab = true
                             )
-                        },
-                        onBackToToday = { viewModel.selectTab(NutritionTab.TODAY) }
-                    )
-                }
-
-                NutritionTab.AI_PHOTO -> {
-                    NutritionPlateAiContent(
-                        plateAiState = state.plateAiState,
-                        defaultMealType = state.defaultTargetMealType,
-                        hasGeminiKey = state.geminiApiKey.isNotBlank(),
-                        onOpenApiKeyDialog = viewModel::openApiKeyDialog,
-                        onAnalyzePhoto = viewModel::analyzePlatePhoto,
-                        onResetAiState = viewModel::resetPlateAiState,
-                        onLogAnalyzedPlate = { mealType, dishName, grams, kcal, pro, carb, fat, ingredients ->
-                            viewModel.logFoodItem(
-                                mealType = mealType,
-                                foodName = dishName,
-                                brandOrSource = "Gemini IA · Foto",
-                                servingGrams = grams,
-                                calories = kcal,
-                                proteinG = pro,
-                                carbsG = carb,
-                                fatG = fat,
-                                ingredientsSummary = ingredients,
-                                returnToTodayTab = true
-                            )
-                        },
-                        onBackToToday = { viewModel.selectTab(NutritionTab.TODAY) }
+                        }
                     )
                 }
 
@@ -324,7 +349,6 @@ fun NutritionModuleScreen(
                 }
             }
 
-            // Toast notification banner
             AnimatedVisibility(
                 visible = state.toastMessage != null,
                 enter = fadeIn(),
@@ -338,15 +362,15 @@ fun NutritionModuleScreen(
                     shape = RoundedCornerShape(14.dp),
                     color = NightCardElevated,
                     border = BorderStroke(
-                        1.dp,
-                        if (state.toastPositive) SyncSuccessGreen.copy(alpha = 0.55f)
-                        else ConflictWarningRed.copy(alpha = 0.55f)
+                        0.85.dp,
+                        if (state.toastPositive) DoomEmerald.copy(alpha = 0.55f)
+                        else StarkCrimson.copy(alpha = 0.55f)
                     )
                 ) {
                     Text(
                         text = state.toastMessage.orEmpty(),
                         style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
-                        color = if (state.toastPositive) SyncSuccessGreen else ConflictWarningRed,
+                        color = if (state.toastPositive) DoomEmerald else StarkCrimson,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
                     )
                 }
@@ -371,6 +395,22 @@ fun NutritionModuleScreen(
                     returnToTodayTab = true
                 )
             }
+        )
+    }
+
+    if (state.editingMealLog != null) {
+        EditMealLogDialog(
+            entry = state.editingMealLog!!,
+            onDismiss = viewModel::dismissEditMealDialog,
+            onSave = viewModel::updateMealLog,
+            onDuplicate = { targetMeal ->
+                viewModel.duplicateMealLogToSelectedDate(
+                    source = state.editingMealLog!!,
+                    targetMealType = targetMeal,
+                    returnToTodayTab = false
+                )
+            },
+            onDelete = { viewModel.deleteMealLog(state.editingMealLog!!.id) }
         )
     }
 
@@ -422,31 +462,36 @@ private fun NutritionTopBar(
 ) {
     NexusModuleTopBar(
         title = "Nutrición",
-        subtitle = "Escáner QR/EAN · Visión IA · Macros",
+        subtitle = "Macros · Visión IA · Escáner",
         icon = NexusIcons.Nutrition,
-        accentColor = NocturnalAmber,
-        iconContainerColor = NocturnalAmberContainer,
+        accentColor = ArcReactorCyan,
+        iconContainerColor = ObsidianGlass,
         onBackToHub = onBackToHub,
         backTestTag = "nutrition_back_to_hub",
         actions = {
             Surface(
                 onClick = onOpenApiKeyDialog,
                 shape = CircleShape,
-                color = NightCardSurface,
-                border = BorderStroke(
-                    1.dp,
-                    if (hasGeminiKey) SyncSuccessGreen.copy(alpha = 0.45f) else MinimalHairline
-                ),
+                color = ObsidianGlass,
+                border = BorderStroke(0.85.dp, MinimalHairline),
                 modifier = Modifier
-                    .size(36.dp)
+                    .size(34.dp)
                     .testTag("nutrition_api_key_btn")
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = Icons.Outlined.Key,
                         contentDescription = "Configurar Gemini API Key",
-                        tint = if (hasGeminiKey) SyncSuccessGreen else NocturnalAmber,
-                        modifier = Modifier.size(17.dp)
+                        tint = if (hasGeminiKey) TextMoonlight else StarkGold,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(top = 5.dp, end = 5.dp)
+                            .size(6.5.dp)
+                            .clip(CircleShape)
+                            .background(if (hasGeminiKey) DoomEmerald else StarkGold)
                     )
                 }
             }
@@ -454,10 +499,10 @@ private fun NutritionTopBar(
             Surface(
                 onClick = onOpenBackupDialog,
                 shape = CircleShape,
-                color = NightCardSurface,
-                border = BorderStroke(1.dp, MinimalHairline),
+                color = ObsidianGlass,
+                border = BorderStroke(0.85.dp, MinimalHairline),
                 modifier = Modifier
-                    .size(36.dp)
+                    .size(34.dp)
                     .testTag("nutrition_backup_btn")
             ) {
                 Box(contentAlignment = Alignment.Center) {
@@ -465,45 +510,56 @@ private fun NutritionTopBar(
                         imageVector = Icons.Outlined.Backup,
                         contentDescription = "Backup JSON",
                         tint = TextStarlight,
-                        modifier = Modifier.size(17.dp)
+                        modifier = Modifier.size(16.dp)
                     )
                 }
             }
         },
         bottomBar = {
-            Row(
+            Surface(
+                color = ObsidianGlass,
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(0.85.dp, MinimalHairline),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 7.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    .padding(horizontal = 16.dp, vertical = 7.dp)
             ) {
-                NutritionTab.entries.forEach { tab ->
-                    val selected = activeTab == tab
-                    Surface(
-                        onClick = { onSelectTab(tab) },
-                        shape = RoundedCornerShape(12.dp),
-                        color = if (selected) NocturnalAmber.copy(alpha = 0.18f) else NightCardSurface,
-                        border = BorderStroke(
-                            1.dp,
-                            if (selected) NocturnalAmber.copy(alpha = 0.55f) else MinimalHairline
-                        ),
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("nutrition_tab_${tab.name.lowercase(Locale.ROOT)}")
-                    ) {
-                        Box(
-                            modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp),
-                            contentAlignment = Alignment.Center
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(3.dp),
+                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    NutritionTab.entries.forEach { tab ->
+                        val selected = activeTab == tab
+                        Surface(
+                            onClick = { onSelectTab(tab) },
+                            shape = RoundedCornerShape(9.dp),
+                            color = if (selected) NightCardElevated else Color.Transparent,
+                            border = if (selected) {
+                                BorderStroke(0.85.dp, ArcReactorCyan.copy(alpha = 0.36f))
+                            } else {
+                                null
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("nutrition_tab_${tab.name.lowercase(Locale.ROOT)}")
                         ) {
-                            Text(
-                                text = tab.labelEs,
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-                                ),
-                                color = if (selected) NocturnalAmber else TextStarlight,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            Box(
+                                modifier = Modifier.padding(vertical = 7.dp, horizontal = 4.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = tab.labelEs,
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontSize = 11.5.sp,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                    ),
+                                    color = if (selected) ArcReactorCyan else TextMutedSlate,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
                 }
@@ -521,7 +577,9 @@ private fun NutritionDailyDashboardContent(
     onOpenScanner: (MealType) -> Unit,
     onOpenAiPhoto: (MealType) -> Unit,
     onOpenManualAdd: (MealType) -> Unit,
-    onDeleteMealLog: (String) -> Unit,
+    onEditMealLog: (NutritionMealLogEntity) -> Unit,
+    onQuickRepeatFood: (NutritionMealLogEntity) -> Unit,
+    onRepeatPreviousDay: () -> Unit,
     onAddWaterMl: (Int) -> Unit,
     onEditWeightClick: () -> Unit
 ) {
@@ -542,56 +600,108 @@ private fun NutritionDailyDashboardContent(
         modifier = Modifier
             .fillMaxSize()
             .navigationBarsPadding(),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(11.dp)
     ) {
-        // Date Navigation Pill
+        // Compact 1-line Date & Balance Pill
         item {
             Surface(
-                color = NightCardSurface,
-                shape = RoundedCornerShape(16.dp),
-                border = BorderStroke(1.dp, MinimalHairline),
+                color = ObsidianGlass,
+                shape = RoundedCornerShape(13.dp),
+                border = BorderStroke(0.85.dp, MinimalHairline),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    IconButton(
-                        onClick = onPreviousDay,
-                        modifier = Modifier.testTag("nutrition_prev_day")
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                            contentDescription = "Día anterior",
-                            tint = TextStarlight
-                        )
-                    }
-                    TextButton(onClick = onTodayClick) {
+                        Surface(
+                            onClick = onPreviousDay,
+                            shape = RoundedCornerShape(8.dp),
+                            color = NightCardSurface,
+                            border = BorderStroke(0.85.dp, MinimalHairline),
+                            modifier = Modifier
+                                .size(28.dp)
+                                .testTag("nutrition_prev_day")
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                                    contentDescription = "Día anterior",
+                                    tint = TextStarlight,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+
                         Text(
                             text = dateHumanLabel,
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = TextMoonlight
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                            color = TextMoonlight,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable(onClick = onTodayClick)
+                                .padding(horizontal = 6.dp, vertical = 3.dp)
                         )
+
+                        Surface(
+                            onClick = onNextDay,
+                            shape = RoundedCornerShape(8.dp),
+                            color = NightCardSurface,
+                            border = BorderStroke(0.85.dp, MinimalHairline),
+                            modifier = Modifier
+                                .size(28.dp)
+                                .testTag("nutrition_next_day")
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                    contentDescription = "Día siguiente",
+                                    tint = TextStarlight,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
                     }
-                    IconButton(
-                        onClick = onNextDay,
-                        modifier = Modifier.testTag("nutrition_next_day")
+
+                    val balanceColor = when {
+                        remainingCalories >= 0 -> DoomEmerald
+                        abs(remainingCalories) <= 250 -> StarkGold
+                        else -> StarkCrimson
+                    }
+                    val balanceText = if (remainingCalories >= 0) {
+                        "$remainingCalories kcal libres"
+                    } else {
+                        "+${abs(remainingCalories)} kcal"
+                    }
+                    Surface(
+                        color = balanceColor.copy(alpha = 0.11f),
+                        shape = RoundedCornerShape(50),
+                        border = BorderStroke(0.85.dp, balanceColor.copy(alpha = 0.35f))
                     ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                            contentDescription = "Día siguiente",
-                            tint = TextStarlight
+                        Text(
+                            text = balanceText,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold
+                            ),
+                            color = balanceColor,
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
                         )
                     }
                 }
             }
         }
 
-        // Calorie Ring & Macros Hero Card
+        // Obsidian Calorie Ring & Macro Telemetry Hero Card
         item {
             val activeGoalType = NutritionGoalType.fromName(state.profile.goalType)
             val activeActivity = NutritionActivityLevel.fromName(state.profile.activityLevel)
@@ -601,13 +711,10 @@ private fun NutritionDailyDashboardContent(
                 ageYears = state.profile.ageYears,
                 activity = activeActivity
             )
-            val surplusOrDeficitDelta = goalCalories - maintenanceTdee
             CalorieAndMacrosCard(
                 consumedCalories = totalCalories,
                 goalCalories = goalCalories,
-                remainingCalories = remainingCalories,
                 goalBadgeText = activeGoalType.shortBadgeEs,
-                surplusDeltaKcal = surplusOrDeficitDelta,
                 maintenanceTdee = maintenanceTdee,
                 proteinG = totalProtein,
                 proteinGoalG = state.profile.proteinGoalG,
@@ -618,61 +725,157 @@ private fun NutritionDailyDashboardContent(
             )
         }
 
-        // Fast Action Buttons (Scan Barcode/QR + AI Photo + Manual)
+        // Minimalist Quick-Action Strip
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Button(
-                    onClick = { onOpenScanner(MealType.LUNCH) },
-                    shape = RoundedCornerShape(16.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = SyncSuccessGreen,
-                        contentColor = Color(0xFF061610)
-                    ),
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(50.dp)
-                        .testTag("nutrition_quick_scan_btn")
-                ) {
-                    Icon(Icons.Default.QrCodeScanner, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Código / QR", fontWeight = FontWeight.Bold)
-                }
-
-                Button(
+                QuickAddHudPill(
+                    label = "Foto IA",
+                    icon = Icons.Default.CameraAlt,
+                    accentColor = ArcReactorCyan,
+                    testTag = "nutrition_quick_ai_btn",
                     onClick = { onOpenAiPhoto(MealType.LUNCH) },
-                    shape = RoundedCornerShape(16.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = NocturnalAmber,
-                        contentColor = Color(0xFF1A1205)
-                    ),
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(50.dp)
-                        .testTag("nutrition_quick_ai_btn")
-                ) {
-                    Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Foto con IA", fontWeight = FontWeight.Bold)
-                }
+                    modifier = Modifier.weight(1f)
+                )
+                QuickAddHudPill(
+                    label = "Escáner",
+                    icon = Icons.Default.QrCodeScanner,
+                    accentColor = DoomEmerald,
+                    testTag = "nutrition_quick_scan_btn",
+                    onClick = { onOpenScanner(MealType.LUNCH) },
+                    modifier = Modifier.weight(1f)
+                )
+                QuickAddHudPill(
+                    label = "Manual",
+                    icon = Icons.Default.Add,
+                    accentColor = TitaniumSilver,
+                    testTag = "nutrition_quick_manual_btn",
+                    onClick = { onOpenManualAdd(MealType.LUNCH) },
+                    modifier = Modifier.weight(1f)
+                )
             }
         }
 
-        // Hydration & Weight Row
+        // Compact Hydration & Weight Dual Tile
         item {
             HydrationAndWeightRow(
                 waterMl = state.selectedDateMetric.waterMl,
                 waterGoalMl = state.profile.waterGoalMl,
                 loggedWeightKg = state.selectedDateMetric.loggedWeightKg ?: state.profile.weightKg,
+                previousWeightKg = state.previousLoggedWeightKg,
                 targetWeightKg = state.profile.targetWeightKg,
                 onAddWaterMl = onAddWaterMl,
                 onEditWeightClick = onEditWeightClick
             )
         }
 
-        // 4 Meal Slots (Desayuno, Almuerzo, Cena, Snacks)
+        // QoL Strip: Recientes · 1 toque & Repetir ayer
+        if (state.recentUniqueFoods.isNotEmpty() || state.previousDayMeals.isNotEmpty()) {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 2.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "RECIENTES · 1 TOQUE",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontSize = 10.sp,
+                                letterSpacing = 0.8.sp
+                            ),
+                            color = TextMutedSlate
+                        )
+                        Text(
+                            text = "Historial",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontSize = 10.sp
+                            ),
+                            color = TextMutedSlate
+                        )
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(7.dp)
+                    ) {
+                        if (state.previousDayMeals.isNotEmpty()) {
+                            val prevTotalKcal = state.previousDayMeals.sumOf { it.calories }
+                            Surface(
+                                onClick = onRepeatPreviousDay,
+                                shape = RoundedCornerShape(50),
+                                color = ObsidianGlass,
+                                border = BorderStroke(0.85.dp, ArcReactorCyan.copy(alpha = 0.4f))
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Text(
+                                        text = "Repetir ayer",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = TextMoonlight
+                                    )
+                                    Text(
+                                        text = "+$prevTotalKcal",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontFamily = JetBrainsMonoFontFamily,
+                                            fontWeight = FontWeight.Bold
+                                        ),
+                                        color = ArcReactorCyan
+                                    )
+                                }
+                            }
+                        }
+
+                        state.recentUniqueFoods.forEach { recent ->
+                            val shortName = if (recent.foodName.length > 22) {
+                                recent.foodName.take(21) + "…"
+                            } else {
+                                recent.foodName
+                            }
+                            Surface(
+                                onClick = { onQuickRepeatFood(recent) },
+                                shape = RoundedCornerShape(50),
+                                color = ObsidianGlass,
+                                border = BorderStroke(0.85.dp, MinimalHairline)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Text(
+                                        text = "$shortName ${recent.servingGrams}g",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = TextStarlight,
+                                        maxLines = 1
+                                    )
+                                    Text(
+                                        text = "+${recent.calories}",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontFamily = JetBrainsMonoFontFamily,
+                                            fontWeight = FontWeight.SemiBold
+                                        ),
+                                        color = ArcReactorCyan
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Minimalist Meal Cards (Desayuno, Almuerzo, Cena, Snacks)
         items(MealType.entries.size) { idx ->
             val mealType = MealType.entries[idx]
             val logsForMeal = state.selectedDateMeals.filter {
@@ -681,16 +884,54 @@ private fun NutritionDailyDashboardContent(
             MealSectionCard(
                 mealType = mealType,
                 logs = logsForMeal,
-                dailyCalorieGoal = goalCalories,
-                onScanForMeal = { onOpenScanner(mealType) },
-                onAiPhotoForMeal = { onOpenAiPhoto(mealType) },
                 onManualAddForMeal = { onOpenManualAdd(mealType) },
-                onDeleteLog = onDeleteMealLog
+                onEditLog = onEditMealLog
             )
         }
 
         item {
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(16.dp))
+        }
+    }
+}
+
+@Composable
+private fun QuickAddHudPill(
+    label: String,
+    icon: ImageVector,
+    accentColor: Color,
+    testTag: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(12.dp),
+        color = ObsidianGlass,
+        border = BorderStroke(0.85.dp, MinimalHairline),
+        modifier = modifier
+            .height(44.dp)
+            .testTag(testTag)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = accentColor,
+                modifier = Modifier.size(16.dp)
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = TextMoonlight,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
@@ -699,9 +940,7 @@ private fun NutritionDailyDashboardContent(
 private fun CalorieAndMacrosCard(
     consumedCalories: Int,
     goalCalories: Int,
-    remainingCalories: Int,
     goalBadgeText: String,
-    surplusDeltaKcal: Int,
     maintenanceTdee: Int,
     proteinG: Int,
     proteinGoalG: Int,
@@ -716,149 +955,134 @@ private fun CalorieAndMacrosCard(
         animationSpec = spring(),
         label = "nexusCalorieRing"
     )
+    val pctText = "${((consumedCalories * 100f) / goalCalories.coerceAtLeast(1)).roundToInt()}%"
+    val overLimit = consumedCalories - goalCalories > 250
 
     Surface(
         color = NightCardSurface,
-        shape = RoundedCornerShape(22.dp),
-        border = BorderStroke(1.dp, MinimalHairline),
+        shape = RoundedCornerShape(18.dp),
+        border = BorderStroke(0.85.dp, MinimalHairline),
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column(
-            modifier = Modifier.padding(18.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            val deltaLabel = when {
-                surplusDeltaKcal > 0 -> "SUPERÁVIT CALÓRICO (+$surplusDeltaKcal kcal sobre $maintenanceTdee kcal)"
-                surplusDeltaKcal < 0 -> "DÉFICIT CALÓRICO ($surplusDeltaKcal kcal sobre $maintenanceTdee kcal)"
-                else -> "MANTENIMIENTO ($maintenanceTdee kcal)"
-            }
-            Surface(
-                color = if (surplusDeltaKcal > 0) NocturnalAmber.copy(alpha = 0.16f) else NightBgDeep,
-                shape = RoundedCornerShape(10.dp),
-                border = BorderStroke(
-                    1.dp,
-                    if (surplusDeltaKcal > 0) NocturnalAmber.copy(alpha = 0.45f) else MinimalHairline
-                ),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "🔥 $deltaLabel",
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                        color = if (surplusDeltaKcal > 0) NocturnalAmber else SyncSuccessGreen,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = goalBadgeText,
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                        color = TextMoonlight
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(14.dp))
-
+        Column(modifier = Modifier.padding(14.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                        text = "$consumedCalories",
-                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                        color = TextMoonlight
-                    )
-                    Text(
-                        text = "CONSUMIDAS",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = TextMutedSlate
-                    )
-                }
-
                 Box(
-                    modifier = Modifier.size(136.dp),
+                    modifier = Modifier.size(112.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    val ringColor = if (remainingCalories >= 0) NocturnalAmber else SyncSuccessGreen
-                    Canvas(modifier = Modifier.fillMaxSize().padding(8.dp)) {
-                        val strokeWidth = 12.dp.toPx()
+                    Canvas(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(6.dp)
+                    ) {
+                        val strokeWidth = 9.dp.toPx()
                         drawArc(
-                            color = MinimalHairline,
-                            startAngle = 135f,
-                            sweepAngle = 270f,
+                            color = NightCardElevated,
+                            startAngle = -90f,
+                            sweepAngle = 360f,
                             useCenter = false,
                             style = Stroke(width = strokeWidth, cap = StrokeCap.Round)
                         )
+                        val sweepBrush = if (overLimit) {
+                            Brush.sweepGradient(listOf(StarkGold, StarkCrimson, StarkGold))
+                        } else {
+                            Brush.linearGradient(listOf(ArcReactorCyan, DoomEmerald))
+                        }
                         drawArc(
-                            color = ringColor,
-                            startAngle = 135f,
-                            sweepAngle = 270f * animatedProgress,
+                            brush = sweepBrush,
+                            startAngle = -90f,
+                            sweepAngle = 360f * animatedProgress,
                             useCenter = false,
                             style = Stroke(width = strokeWidth, cap = StrokeCap.Round)
                         )
                     }
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(
-                            text = "${abs(remainingCalories)}",
-                            style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
-                            color = if (remainingCalories >= 0) TextMoonlight else SyncSuccessGreen
+                            text = formatEsThousands(consumedCalories),
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            color = TextMoonlight
                         )
                         Text(
-                            text = if (remainingCalories >= 0) "POR CONSUMIR" else "META LOGRADA",
-                            style = MaterialTheme.typography.labelSmall,
+                            text = "/ ${formatEsThousands(goalCalories)}",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontSize = 9.5.sp
+                            ),
                             color = TextMutedSlate
+                        )
+                        Text(
+                            text = pctText,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            color = if (overLimit) StarkCrimson else ArcReactorCyan
                         )
                     }
                 }
 
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                        text = "$goalCalories",
-                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                        color = SyncSuccessGreen
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(9.dp)
+                ) {
+                    MacroProgressRow(
+                        label = "Proteína",
+                        currentG = proteinG,
+                        goalG = proteinGoalG,
+                        color = DoomEmerald
                     )
-                    Text(
-                        text = "META DÍA",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = TextMutedSlate
+                    MacroProgressRow(
+                        label = "Carbos",
+                        currentG = carbsG,
+                        goalG = carbsGoalG,
+                        color = ArcReactorCyan
+                    )
+                    MacroProgressRow(
+                        label = "Grasas",
+                        currentG = fatG,
+                        goalG = fatGoalG,
+                        color = StarkGold
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
-
+            Spacer(modifier = Modifier.height(10.dp))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(0.75.dp)
+                    .background(MinimalHairline)
+            )
+            Spacer(modifier = Modifier.height(7.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                MacroProgressBox(
-                    modifier = Modifier.weight(1f),
-                    label = "Proteínas",
-                    currentG = proteinG,
-                    goalG = proteinGoalG,
-                    color = SyncSuccessGreen
+                Text(
+                    text = "TDEE $maintenanceTdee kcal · $goalBadgeText",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontSize = 10.5.sp
+                    ),
+                    color = TextMutedSlate
                 )
-                MacroProgressBox(
-                    modifier = Modifier.weight(1f),
-                    label = "Carbos",
-                    currentG = carbsG,
-                    goalG = carbsGoalG,
-                    color = MoonlightCyan
-                )
-                MacroProgressBox(
-                    modifier = Modifier.weight(1f),
-                    label = "Grasas",
-                    currentG = fatG,
-                    goalG = fatGoalG,
-                    color = NocturnalAmber
+                Text(
+                    text = "Meta $goalCalories kcal",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontSize = 10.5.sp
+                    ),
+                    color = TextStarlight
                 )
             }
         }
@@ -866,8 +1090,7 @@ private fun CalorieAndMacrosCard(
 }
 
 @Composable
-private fun MacroProgressBox(
-    modifier: Modifier = Modifier,
+private fun MacroProgressRow(
     label: String,
     currentG: Int,
     goalG: Int,
@@ -875,34 +1098,60 @@ private fun MacroProgressBox(
 ) {
     val safeGoal = goalG.coerceAtLeast(1)
     val ratio = (currentG.toFloat() / safeGoal.toFloat()).coerceIn(0f, 1f)
-    Column(
-        modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
-            .background(NightBgDeep)
-            .border(1.dp, MinimalHairline, RoundedCornerShape(14.dp))
-            .padding(10.dp)
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            color = TextMutedSlate
-        )
-        Spacer(modifier = Modifier.height(3.dp))
-        Text(
-            text = "${currentG}g / ${safeGoal}g",
-            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-            color = TextMoonlight
-        )
-        Spacer(modifier = Modifier.height(6.dp))
-        LinearProgressIndicator(
-            progress = { ratio },
-            color = color,
-            trackColor = MinimalHairline,
+    val remaining = safeGoal - currentG
+    val remText = if (remaining > 0) "Faltan ${remaining}g" else "Meta ok"
+
+    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(color)
+                )
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold
+                    ),
+                    color = TextStarlight
+                )
+            }
+            Text(
+                text = "$currentG/${safeGoal}g · $remText",
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontFamily = JetBrainsMonoFontFamily,
+                    fontSize = 10.sp
+                ),
+                color = if (remaining > 0) TextMoonlight else DoomEmerald,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(6.dp)
+                .height(5.dp)
                 .clip(CircleShape)
-        )
+                .background(ObsidianGlass)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .fillMaxWidth(ratio)
+                    .clip(CircleShape)
+                    .background(color)
+            )
+        }
     }
 }
 
@@ -911,378 +1160,411 @@ private fun HydrationAndWeightRow(
     waterMl: Int,
     waterGoalMl: Int,
     loggedWeightKg: Double,
+    previousWeightKg: Double?,
     targetWeightKg: Double,
     onAddWaterMl: (Int) -> Unit,
     onEditWeightClick: () -> Unit
 ) {
+    val safeWaterGoal = waterGoalMl.coerceAtLeast(1)
+    val waterRatio = (waterMl.toFloat() / safeWaterGoal.toFloat()).coerceIn(0f, 1f)
+    val waterPct = "${(waterRatio * 100f).roundToInt()}%"
+
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
+        horizontalArrangement = Arrangement.spacedBy(9.dp)
     ) {
         Surface(
             color = NightCardSurface,
-            shape = RoundedCornerShape(18.dp),
-            border = BorderStroke(1.dp, MinimalHairline),
-            modifier = Modifier.weight(1.25f)
+            shape = RoundedCornerShape(15.dp),
+            border = BorderStroke(0.85.dp, MinimalHairline),
+            modifier = Modifier.weight(1.18f)
         ) {
-            Column(modifier = Modifier.padding(14.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Default.LocalDrink,
-                        contentDescription = null,
-                        tint = MoonlightCyan,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "Hidratación",
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                        color = TextMoonlight
-                    )
-                }
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "$waterMl / $waterGoalMl ml",
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                    color = MoonlightCyan
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-                val waterRatio = (waterMl.toFloat() / waterGoalMl.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f)
-                LinearProgressIndicator(
-                    progress = { waterRatio },
-                    color = MoonlightCyan,
-                    trackColor = MinimalHairline,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(5.dp)
-                        .clip(CircleShape)
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    OutlinedButton(
-                        onClick = { onAddWaterMl(-250) },
-                        shape = RoundedCornerShape(10.dp),
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(34.dp)
-                            .testTag("nutrition_water_minus")
-                    ) {
-                        Text("-250", style = MaterialTheme.typography.labelSmall, color = TextStarlight)
-                    }
-                    Button(
-                        onClick = { onAddWaterMl(250) },
-                        shape = RoundedCornerShape(10.dp),
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = MoonlightCyan,
-                            contentColor = Color(0xFF06131E)
-                        ),
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(34.dp)
-                            .testTag("nutrition_water_plus")
-                    ) {
-                        Text("+250 ml", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-                    }
-                }
-            }
-        }
-
-        Surface(
-            color = NightCardSurface,
-            shape = RoundedCornerShape(18.dp),
-            border = BorderStroke(1.dp, MinimalHairline),
-            modifier = Modifier.weight(0.95f)
-        ) {
-            Column(modifier = Modifier.padding(14.dp)) {
+            Column(
+                modifier = Modifier.padding(11.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Default.MonitorWeight,
-                            contentDescription = null,
-                            tint = SyncSuccessGreen,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = "Peso",
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = TextMoonlight
-                        )
-                    }
-                    IconButton(
-                        onClick = onEditWeightClick,
-                        modifier = Modifier.size(26.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Edit,
-                            contentDescription = "Editar peso",
-                            tint = TextMutedSlate,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
+                    Text(
+                        text = "HIDRATACIÓN",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontSize = 10.sp,
+                            letterSpacing = 0.5.sp
+                        ),
+                        color = TextMutedSlate
+                    )
+                    Text(
+                        text = waterPct,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = ArcReactorCyan
+                    )
                 }
-                Spacer(modifier = Modifier.height(4.dp))
+
                 Text(
-                    text = "${String.format(Locale.US, "%.1f", loggedWeightKg).replace('.', ',')} kg",
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                    color = SyncSuccessGreen
+                    text = "${formatEsThousands(waterMl)} / ${formatEsThousands(waterGoalMl)} ml",
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontWeight = FontWeight.Bold
+                    ),
+                    color = TextMoonlight,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
-                Text(
-                    text = "Meta: ${String.format(Locale.US, "%.1f", targetWeightKg).replace('.', ',')} kg",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = TextMutedSlate
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                OutlinedButton(
-                    onClick = onEditWeightClick,
-                    shape = RoundedCornerShape(10.dp),
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(34.dp)
+                        .height(5.dp)
+                        .clip(CircleShape)
+                        .background(ObsidianGlass)
                 ) {
-                    Text("Anotar peso", style = MaterialTheme.typography.labelSmall, color = TextStarlight)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .fillMaxWidth(waterRatio)
+                            .clip(CircleShape)
+                            .background(ArcReactorCyan)
+                    )
                 }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    WaterStepButton(
+                        label = "-250",
+                        accent = TextStarlight,
+                        borderColor = MinimalHairline,
+                        testTag = "nutrition_water_minus",
+                        onClick = { onAddWaterMl(-250) },
+                        modifier = Modifier.weight(1f)
+                    )
+                    WaterStepButton(
+                        label = "+250",
+                        accent = ArcReactorCyan,
+                        borderColor = ArcReactorCyan.copy(alpha = 0.36f),
+                        testTag = "nutrition_water_plus",
+                        onClick = { onAddWaterMl(250) },
+                        modifier = Modifier.weight(1f)
+                    )
+                    WaterStepButton(
+                        label = "+500",
+                        accent = ArcReactorCyan,
+                        borderColor = ArcReactorCyan.copy(alpha = 0.48f),
+                        testTag = "nutrition_water_plus_500",
+                        onClick = { onAddWaterMl(500) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+
+        Surface(
+            onClick = onEditWeightClick,
+            color = NightCardSurface,
+            shape = RoundedCornerShape(15.dp),
+            border = BorderStroke(0.85.dp, MinimalHairline),
+            modifier = Modifier.weight(0.82f)
+        ) {
+            Column(
+                modifier = Modifier.padding(11.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "PESO HOY",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontSize = 10.sp,
+                            letterSpacing = 0.5.sp
+                        ),
+                        color = TextMutedSlate
+                    )
+                    Icon(
+                        imageVector = Icons.Default.Edit,
+                        contentDescription = "Editar peso",
+                        tint = TextMutedSlate,
+                        modifier = Modifier.size(13.dp)
+                    )
+                }
+
+                Text(
+                    text = "${formatKgEs(loggedWeightKg)} kg",
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontWeight = FontWeight.Bold
+                    ),
+                    color = TextMoonlight
+                )
+
+                val deltaInfo = previousWeightKg?.let { prev ->
+                    val diff = loggedWeightKg - prev
+                    val sign = if (diff >= 0.0) "+" else ""
+                    val label = "$sign${String.format(Locale.US, "%.1f", diff).replace('.', ',')} kg vs ant."
+                    val color = if (diff <= 0.05) DoomEmerald else StarkGold
+                    label to color
+                }
+                if (deltaInfo != null) {
+                    Text(
+                        text = deltaInfo.first,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontSize = 10.sp
+                        ),
+                        color = deltaInfo.second,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                } else {
+                    Text(
+                        text = "Meta ${formatKgEs(targetWeightKg)} kg",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontSize = 10.sp
+                        ),
+                        color = TextMutedSlate
+                    )
+                }
+
+                Text(
+                    text = "Pulsa para anotar",
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                    color = ArcReactorCyan.copy(alpha = 0.85f)
+                )
             }
         }
     }
 }
 
 @Composable
+private fun WaterStepButton(
+    label: String,
+    accent: Color,
+    borderColor: Color,
+    testTag: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(8.dp),
+        color = ObsidianGlass,
+        border = BorderStroke(0.85.dp, borderColor),
+        modifier = modifier
+            .height(28.dp)
+            .testTag(testTag)
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontFamily = JetBrainsMonoFontFamily,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.SemiBold
+                ),
+                color = accent,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+private fun mealTypeIcon(mealType: MealType): ImageVector = when (mealType) {
+    MealType.BREAKFAST -> Icons.Outlined.FreeBreakfast
+    MealType.LUNCH -> Icons.Outlined.Restaurant
+    MealType.DINNER -> Icons.Outlined.Bedtime
+    MealType.SNACK -> Icons.Outlined.Bolt
+}
+
+@Composable
 private fun MealSectionCard(
     mealType: MealType,
     logs: List<NutritionMealLogEntity>,
-    dailyCalorieGoal: Int,
-    onScanForMeal: () -> Unit,
-    onAiPhotoForMeal: () -> Unit,
     onManualAddForMeal: () -> Unit,
-    onDeleteLog: (String) -> Unit
+    onEditLog: (NutritionMealLogEntity) -> Unit
 ) {
     val mealKcal = logs.sumOf { it.calories }
-    val recommendedKcal = (dailyCalorieGoal * mealType.targetPct).roundToInt()
+    val mealPro = logs.sumOf { it.proteinG }
+    val mealCarb = logs.sumOf { it.carbsG }
+    val mealFat = logs.sumOf { it.fatG }
+    val isEmpty = logs.isEmpty()
 
     Surface(
         color = NightCardSurface,
-        shape = RoundedCornerShape(20.dp),
-        border = BorderStroke(1.dp, MinimalHairline),
-        modifier = Modifier.fillMaxWidth()
+        shape = RoundedCornerShape(15.dp),
+        border = BorderStroke(0.85.dp, MinimalHairline),
+        modifier = Modifier
+            .fillMaxWidth()
+            .let { if (isEmpty) it.clickable(onClick = onManualAddForMeal) else it }
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
+        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "${mealType.iconEmoji} ${mealType.labelEs}",
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        color = TextMoonlight
-                    )
-                    Text(
-                        text = "$mealKcal / $recommendedKcal kcal recomendadas",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (mealKcal > 0) NocturnalAmber else TextMutedSlate
-                    )
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(9.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(ObsidianGlass)
+                            .border(0.85.dp, MinimalHairline, RoundedCornerShape(8.dp)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = mealTypeIcon(mealType),
+                            contentDescription = null,
+                            tint = ArcReactorCyan,
+                            modifier = Modifier.size(15.dp)
+                        )
+                    }
+                    Column {
+                        Text(
+                            text = mealType.labelEs,
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = TextMoonlight
+                        )
+                        Text(
+                            text = if (isEmpty) "Sin registros" else "${mealPro}P · ${mealCarb}C · ${mealFat}G",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontSize = 10.sp
+                            ),
+                            color = TextMutedSlate
+                        )
+                    }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                    IconButton(
-                        onClick = onScanForMeal,
-                        modifier = Modifier
-                            .size(36.dp)
-                            .testTag("meal_scan_${mealType.name.lowercase(Locale.ROOT)}")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.QrCodeScanner,
-                            contentDescription = "Escanear código para ${mealType.labelEs}",
-                            tint = SyncSuccessGreen,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                    IconButton(
-                        onClick = onAiPhotoForMeal,
-                        modifier = Modifier
-                            .size(36.dp)
-                            .testTag("meal_ai_${mealType.name.lowercase(Locale.ROOT)}")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.AutoAwesome,
-                            contentDescription = "Foto IA para ${mealType.labelEs}",
-                            tint = NocturnalAmber,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                    IconButton(
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "$mealKcal kcal",
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = if (mealKcal > 0) TextMoonlight else TextMutedSlate
+                    )
+                    Surface(
                         onClick = onManualAddForMeal,
+                        shape = RoundedCornerShape(8.dp),
+                        color = ObsidianGlass,
+                        border = BorderStroke(0.85.dp, MinimalHairline),
                         modifier = Modifier
-                            .size(36.dp)
+                            .size(26.dp)
                             .testTag("meal_manual_${mealType.name.lowercase(Locale.ROOT)}")
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Add,
-                            contentDescription = "Añadir manual a ${mealType.labelEs}",
-                            tint = TextStarlight,
-                            modifier = Modifier.size(20.dp)
-                        )
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Default.Add,
+                                contentDescription = "Añadir a ${mealType.labelEs}",
+                                tint = ArcReactorCyan,
+                                modifier = Modifier.size(15.dp)
+                            )
+                        }
                     }
                 }
             }
 
-            if (logs.isEmpty()) {
+            if (!isEmpty) {
                 Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = "Sin alimentos registrados. Usa el lector QR/EAN, haz una foto con IA o pulsa +.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = TextMutedSlate
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(0.75.dp)
+                        .background(MinimalHairline.copy(alpha = 0.85f))
                 )
-            } else {
-                Spacer(modifier = Modifier.height(10.dp))
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Spacer(modifier = Modifier.height(7.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     logs.forEach { log ->
-                        val isAiLog = log.brandOrSource.contains("IA", ignoreCase = true)
-                        val isBarcodeLog = log.barcode.isNotBlank() || log.brandOrSource.contains("EAN", ignoreCase = true)
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(NightBgDeep)
-                                .border(1.dp, MinimalHairline, RoundedCornerShape(14.dp))
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                                .clip(RoundedCornerShape(11.dp))
+                                .background(ObsidianGlass)
+                                .border(0.85.dp, MinimalHairline.copy(alpha = 0.7f), RoundedCornerShape(11.dp))
+                                .clickable { onEditLog(log) }
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            // Columna 1: Icono de origen alineado
-                            Box(
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(
-                                        when {
-                                            isAiLog -> NocturnalAmber.copy(alpha = 0.16f)
-                                            isBarcodeLog -> SyncSuccessGreen.copy(alpha = 0.16f)
-                                            else -> NightCardSurface
-                                        }
-                                    )
-                                    .border(
-                                        1.dp,
-                                        when {
-                                            isAiLog -> NocturnalAmber.copy(alpha = 0.4f)
-                                            isBarcodeLog -> SyncSuccessGreen.copy(alpha = 0.4f)
-                                            else -> MinimalHairline
-                                        },
-                                        RoundedCornerShape(10.dp)
-                                    ),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = when {
-                                        isAiLog -> Icons.Default.AutoAwesome
-                                        isBarcodeLog -> Icons.Default.QrCodeScanner
-                                        else -> Icons.Default.Restaurant
-                                    },
-                                    contentDescription = null,
-                                    tint = when {
-                                        isAiLog -> NocturnalAmber
-                                        isBarcodeLog -> SyncSuccessGreen
-                                        else -> TextStarlight
-                                    },
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-
-                            Spacer(modifier = Modifier.width(10.dp))
-
-                            // Columna 2: Nombre + Metadatos + Macros segmentados
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = log.foodName,
-                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                                    color = TextMoonlight,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Spacer(modifier = Modifier.height(3.dp))
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     Text(
-                                        text = "${log.brandOrSource} · ${log.servingGrams} g",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = TextMutedSlate,
+                                        text = log.foodName,
+                                        style = MaterialTheme.typography.bodySmall.copy(
+                                            fontSize = 12.5.sp,
+                                            fontWeight = FontWeight.SemiBold
+                                        ),
+                                        color = TextMoonlight,
                                         maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false)
                                     )
                                     if (log.nutriScore.isNotBlank()) {
                                         NutriScoreBadge(grade = log.nutriScore)
                                     }
                                 }
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Text(
-                                        text = "P: ${log.proteinG}g",
-                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                        color = SyncSuccessGreen
-                                    )
-                                    Text(
-                                        text = "C: ${log.carbsG}g",
-                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                        color = MoonlightCyan
-                                    )
-                                    Text(
-                                        text = "G: ${log.fatG}g",
-                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                        color = NocturnalAmber
-                                    )
-                                }
+                                Text(
+                                    text = "${log.servingGrams} g · ${log.proteinG}P · ${log.carbsG}C · ${log.fatG}G · ${log.brandOrSource}",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = JetBrainsMonoFontFamily,
+                                        fontSize = 10.sp
+                                    ),
+                                    color = TextMutedSlate,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                                 if (log.ingredientsSummary.isNotBlank()) {
-                                    Spacer(modifier = Modifier.height(2.dp))
                                     Text(
-                                        text = "IA: ${log.ingredientsSummary}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = TextMutedSlate,
-                                        maxLines = 3,
+                                        text = log.ingredientsSummary,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                                        color = TextStarlight.copy(alpha = 0.78f),
+                                        maxLines = 2,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }
-
                             Spacer(modifier = Modifier.width(8.dp))
-
-                            // Columna 3: Calorías y borrado alineados a la derecha
-                            Column(
-                                horizontalAlignment = Alignment.End,
-                                verticalArrangement = Arrangement.Center
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 Text(
-                                    text = "${log.calories}",
-                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = SyncSuccessGreen
+                                    text = "${log.calories} kcal",
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontFamily = JetBrainsMonoFontFamily,
+                                        fontWeight = FontWeight.Bold
+                                    ),
+                                    color = TextStarlight
                                 )
-                                Text(
-                                    text = "kcal",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = TextMutedSlate
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(4.dp))
-                            IconButton(
-                                onClick = { onDeleteLog(log.id) },
-                                modifier = Modifier.size(30.dp)
-                            ) {
                                 Icon(
-                                    imageVector = Icons.Default.DeleteOutline,
-                                    contentDescription = "Eliminar ${log.foodName}",
+                                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                    contentDescription = "Editar alimento",
                                     tint = TextMutedSlate,
-                                    modifier = Modifier.size(17.dp)
+                                    modifier = Modifier.size(15.dp)
                                 )
                             }
                         }
@@ -1296,9 +1578,10 @@ private fun MealSectionCard(
 @Composable
 private fun NutritionBarcodeScannerContent(
     scannerState: ScannerUiState,
+    recentScannedFoods: List<NutritionMealLogEntity>,
     defaultMealType: MealType,
     onLookupBarcode: (String) -> Unit,
-    onSearchByName: (String) -> Unit,
+    onSmartSearch: (String) -> Unit,
     onSelectProduct: (ScannedProductInfo) -> Unit,
     onResetScanner: () -> Unit,
     onShowError: (String) -> Unit = {},
@@ -1310,8 +1593,7 @@ private fun NutritionBarcodeScannerContent(
         protein: Int,
         carbs: Int,
         fat: Int
-    ) -> Unit,
-    onBackToToday: () -> Unit
+    ) -> Unit
 ) {
     val context = LocalContext.current
     var hasCameraPermission by remember {
@@ -1322,8 +1604,7 @@ private fun NutritionBarcodeScannerContent(
     }
     var isCameraActive by remember { mutableStateOf(hasCameraPermission) }
     var torchEnabled by remember { mutableStateOf(false) }
-    var manualBarcodeInput by remember { mutableStateOf("") }
-    var textSearchQuery by remember { mutableStateOf("") }
+    var unifiedQuery by remember { mutableStateOf("") }
     var selectedMealType by remember(defaultMealType) { mutableStateOf(defaultMealType) }
 
     LaunchedEffect(scannerState) {
@@ -1364,7 +1645,7 @@ private fun NutritionBarcodeScannerContent(
                     .addOnSuccessListener { barcodes ->
                         val match = barcodes.firstOrNull { !it.rawValue.isNullOrBlank() }?.rawValue
                         if (!match.isNullOrBlank()) {
-                            manualBarcodeInput = match
+                            unifiedQuery = match
                             isCameraActive = false
                             onLookupBarcode(match)
                         } else {
@@ -1381,316 +1662,294 @@ private fun NutritionBarcodeScannerContent(
         }
     }
 
+    val scanSweepTransition = rememberInfiniteTransition(label = "barcodeSweep")
+    val sweepFraction by scanSweepTransition.animateFloat(
+        initialValue = 0.22f,
+        targetValue = 0.78f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1700, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "barcodeSweepFrac"
+    )
+
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
             .navigationBarsPadding(),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(11.dp)
     ) {
-        // Camera & Barcode Reader Card
+        // HUD Barcode Viewfinder
         item {
-            Surface(
-                color = NightCardSurface,
-                shape = RoundedCornerShape(20.dp),
-                border = BorderStroke(1.dp, MinimalHairline),
-                modifier = Modifier.fillMaxWidth()
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(196.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(ObsidianGlass)
+                    .border(0.85.dp, MinimalHairline, RoundedCornerShape(16.dp))
             ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(
-                            modifier = Modifier.weight(1f),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.QrCodeScanner,
-                                contentDescription = null,
-                                tint = SyncSuccessGreen
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "Lector Instantáneo EAN-13 y QR",
-                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = TextMoonlight,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = "ML Kit · GS1 · Open Food Facts",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = SyncSuccessGreen,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
+                if (hasCameraPermission && isCameraActive) {
+                    CameraBarcodePreview(
+                        torchEnabled = torchEnabled,
+                        onBarcodeDetected = { code ->
+                            unifiedQuery = code
+                            onLookupBarcode(code)
                         }
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            OutlinedButton(
-                                onClick = {
-                                    galleryBarcodeLauncher.launch(
-                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                    )
-                                },
-                                shape = RoundedCornerShape(10.dp),
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                modifier = Modifier.height(34.dp)
-                            ) {
-                                Icon(Icons.Default.PhotoLibrary, contentDescription = "Desde galería", tint = MoonlightCyan, modifier = Modifier.size(14.dp))
-                            }
-                            if (hasCameraPermission) {
-                                OutlinedButton(
-                                    onClick = {
-                                        isCameraActive = !isCameraActive
-                                        if (!isCameraActive) torchEnabled = false
-                                    },
-                                    shape = RoundedCornerShape(10.dp),
-                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                                    modifier = Modifier.height(34.dp)
-                                ) {
-                                    Text(
-                                        text = if (isCameraActive) "Pausar" else "Activar",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = TextStarlight,
-                                        maxLines = 1
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    if (hasCameraPermission && isCameraActive) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(210.dp)
-                                .clip(RoundedCornerShape(16.dp))
-                                .border(2.dp, SyncSuccessGreen, RoundedCornerShape(16.dp)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            CameraBarcodePreview(
-                                torchEnabled = torchEnabled,
-                                onBarcodeDetected = { code ->
-                                    manualBarcodeInput = code
-                                    onLookupBarcode(code)
-                                }
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth(0.75f)
-                                    .height(92.dp)
-                                    .border(
-                                        width = 2.dp,
-                                        color = NocturnalAmber.copy(alpha = 0.85f),
-                                        shape = RoundedCornerShape(12.dp)
-                                    )
-                            )
-                            Surface(
-                                onClick = { torchEnabled = !torchEnabled },
-                                shape = CircleShape,
-                                color = NightBgDeep.copy(alpha = 0.82f),
-                                border = BorderStroke(
-                                    1.dp,
-                                    if (torchEnabled) NocturnalAmber else MinimalHairline
-                                ),
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .padding(10.dp)
-                                    .size(36.dp)
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = if (torchEnabled) Icons.Filled.FlashOn else Icons.Filled.FlashOff,
-                                        contentDescription = "Linterna",
-                                        tint = if (torchEnabled) NocturnalAmber else TextStarlight,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
-                            }
-                            Surface(
-                                color = NightBgDeep.copy(alpha = 0.82f),
-                                shape = RoundedCornerShape(8.dp),
-                                modifier = Modifier
-                                    .align(Alignment.BottomCenter)
-                                    .padding(bottom = 8.dp)
-                            ) {
-                                Text(
-                                    text = "Apunta al código EAN-13, GS1 o QR del envase",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = SyncSuccessGreen,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                                )
-                            }
-                        }
-                    } else {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(NightBgDeep)
-                                .border(1.dp, MinimalHairline, RoundedCornerShape(14.dp))
-                                .padding(14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = if (!hasCameraPermission) "Escaneo directo con cámara" else "Cámara en pausa",
-                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                                    color = TextMoonlight
-                                )
-                                Text(
-                                    text = "Activa la cámara, sube desde galería o usa código manual.",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = TextMutedSlate
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Button(
-                                onClick = {
-                                    if (!hasCameraPermission) {
-                                        cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
-                                    } else {
-                                        isCameraActive = true
-                                    }
-                                },
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = SyncSuccessGreen,
-                                    contentColor = Color(0xFF061610)
-                                ),
-                                shape = RoundedCornerShape(12.dp)
-                            ) {
-                                Icon(Icons.Default.CameraAlt, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Cámara", fontWeight = FontWeight.Bold)
-                            }
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        OutlinedTextField(
-                            value = manualBarcodeInput,
-                            onValueChange = { manualBarcodeInput = it },
-                            label = { Text("Código EAN / GS1 / QR") },
-                            placeholder = { Text("Ej: 8480000105042 o texto QR") },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(
-                                keyboardType = KeyboardType.Text,
-                                imeAction = ImeAction.Search
-                            ),
-                            keyboardActions = KeyboardActions(
-                                onSearch = { onLookupBarcode(manualBarcodeInput) }
-                            ),
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("nutrition_barcode_input")
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Button(
-                            onClick = { onLookupBarcode(manualBarcodeInput) },
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = SyncSuccessGreen,
-                                contentColor = Color(0xFF061610)
-                            ),
-                            modifier = Modifier
-                                .height(54.dp)
-                                .testTag("nutrition_lookup_barcode_btn")
-                        ) {
-                            Text("Consultar", fontWeight = FontWeight.Bold)
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Text(
-                        text = "Acceso rápido a productos habituales:",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = TextMutedSlate
                     )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Row(
+                    HudCornerReticles(
+                        color = ArcReactorCyan.copy(alpha = 0.85f),
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            .fillMaxSize()
+                            .padding(horizontal = 24.dp, vertical = 22.dp)
+                    )
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val lineY = size.height * sweepFraction
+                        drawLine(
+                            brush = Brush.horizontalGradient(
+                                listOf(Color.Transparent, ArcReactorCyan, Color.Transparent)
+                            ),
+                            start = Offset(28.dp.toPx(), lineY),
+                            end = Offset(size.width - 28.dp.toPx(), lineY),
+                            strokeWidth = 2.dp.toPx()
+                        )
+                    }
+                } else {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.Center,
+                        horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        sampleSpanishBarcodes.forEach { sample ->
-                            FilterChip(
-                                selected = manualBarcodeInput == sample.ean,
-                                onClick = {
-                                    manualBarcodeInput = sample.ean
-                                    onLookupBarcode(sample.ean)
-                                },
-                                label = { Text(sample.label) },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = NocturnalAmber.copy(alpha = 0.22f),
-                                    selectedLabelColor = NocturnalAmber
-                                )
+                        Icon(
+                            imageVector = Icons.Default.QrCodeScanner,
+                            contentDescription = null,
+                            tint = ArcReactorCyan,
+                            modifier = Modifier.size(28.dp)
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = if (!hasCameraPermission) "Escaneo directo EAN / QR" else "Escáner en pausa",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = TextMoonlight
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Surface(
+                            onClick = {
+                                if (!hasCameraPermission) {
+                                    cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                                } else {
+                                    isCameraActive = true
+                                }
+                            },
+                            shape = RoundedCornerShape(50),
+                            color = ArcReactorCyan.copy(alpha = 0.16f),
+                            border = BorderStroke(0.85.dp, ArcReactorCyan.copy(alpha = 0.48f))
+                        ) {
+                            Text(
+                                text = "Activar cámara",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = ArcReactorCyan,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
                             )
                         }
+                    }
+                }
+
+                // Floating Top-Left Pill
+                Surface(
+                    color = Color(0xCC0A0C10),
+                    shape = RoundedCornerShape(50),
+                    border = BorderStroke(0.85.dp, MinimalHairline),
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(10.dp)
+                ) {
+                    Text(
+                        text = "EAN · GS1 · QR",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontSize = 10.sp
+                        ),
+                        color = TextStarlight,
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                    )
+                }
+
+                // Floating Top-Right Controls
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    if (hasCameraPermission && isCameraActive) {
+                        ViewfinderCircleIconButton(
+                            icon = if (torchEnabled) Icons.Filled.FlashOn else Icons.Filled.FlashOff,
+                            contentDescription = "Linterna",
+                            active = torchEnabled,
+                            activeColor = StarkGold,
+                            onClick = { torchEnabled = !torchEnabled }
+                        )
+                    }
+                    ViewfinderCircleIconButton(
+                        icon = Icons.Default.PhotoLibrary,
+                        contentDescription = "Imagen de galería",
+                        active = false,
+                        activeColor = ArcReactorCyan,
+                        onClick = {
+                            galleryBarcodeLauncher.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        }
+                    )
+                    if (hasCameraPermission) {
+                        ViewfinderCircleIconButton(
+                            icon = if (isCameraActive) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                            contentDescription = if (isCameraActive) "Pausar escáner" else "Activar escáner",
+                            active = !isCameraActive,
+                            activeColor = ArcReactorCyan,
+                            onClick = {
+                                isCameraActive = !isCameraActive
+                                if (!isCameraActive) torchEnabled = false
+                            }
+                        )
+                    }
+                }
+
+                if (hasCameraPermission && isCameraActive) {
+                    Surface(
+                        color = Color(0xCC0A0C10),
+                        shape = RoundedCornerShape(50),
+                        border = BorderStroke(0.85.dp, MinimalHairline),
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(bottom = 10.dp)
+                    ) {
+                        Text(
+                            text = "Apunta al código · Lectura automática",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontSize = 10.sp
+                            ),
+                            color = TextStarlight,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        )
                     }
                 }
             }
         }
 
-        // Search by Name Card
+        // Unified Smart Search Card (EAN / QR or Food Name)
         item {
             Surface(
                 color = NightCardSurface,
-                shape = RoundedCornerShape(20.dp),
-                border = BorderStroke(1.dp, MinimalHairline),
+                shape = RoundedCornerShape(16.dp),
+                border = BorderStroke(0.85.dp, MinimalHairline),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text(
-                        text = "Buscador por Nombre (Supermercados)",
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                        color = TextMoonlight
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(9.dp)
+                ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         OutlinedTextField(
-                            value = textSearchQuery,
-                            onValueChange = { textSearchQuery = it },
-                            label = { Text("Buscar alimento o marca") },
-                            placeholder = { Text("Ej: yogur, avena, pavo, atún...") },
+                            value = unifiedQuery,
+                            onValueChange = { unifiedQuery = it },
+                            placeholder = {
+                                Text(
+                                    "Código EAN, QR o nombre del producto…",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = TextMutedSlate
+                                )
+                            },
                             singleLine = true,
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            colors = hudTextFieldColors(),
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.Text,
+                                imeAction = ImeAction.Search
+                            ),
                             keyboardActions = KeyboardActions(
-                                onSearch = { onSearchByName(textSearchQuery) }
+                                onSearch = { onSmartSearch(unifiedQuery) }
                             ),
                             modifier = Modifier
                                 .weight(1f)
                                 .testTag("nutrition_search_input")
                         )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Button(
-                            onClick = { onSearchByName(textSearchQuery) },
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = NocturnalAmber,
-                                contentColor = Color(0xFF1A1205)
-                            ),
+                        Surface(
+                            onClick = { onSmartSearch(unifiedQuery) },
+                            shape = RoundedCornerShape(11.dp),
+                            color = ArcReactorCyan.copy(alpha = 0.18f),
+                            border = BorderStroke(0.85.dp, ArcReactorCyan.copy(alpha = 0.5f)),
                             modifier = Modifier
-                                .height(54.dp)
+                                .height(52.dp)
                                 .testTag("nutrition_search_btn")
                         ) {
-                            Icon(Icons.Default.Search, contentDescription = "Buscar")
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Search,
+                                    contentDescription = "Buscar",
+                                    tint = ArcReactorCyan,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        if (recentScannedFoods.isNotEmpty()) {
+                            recentScannedFoods.forEach { item ->
+                                val shortLabel = if (item.foodName.length > 20) item.foodName.take(19) + "…" else item.foodName
+                                Surface(
+                                    onClick = {
+                                        unifiedQuery = item.barcode
+                                        onLookupBarcode(item.barcode)
+                                    },
+                                    shape = RoundedCornerShape(50),
+                                    color = ObsidianGlass,
+                                    border = BorderStroke(0.85.dp, MinimalHairline)
+                                ) {
+                                    Text(
+                                        text = shortLabel,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = TextStarlight,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                    )
+                                }
+                            }
+                        } else {
+                            sampleSpanishBarcodes.forEach { sample ->
+                                Surface(
+                                    onClick = {
+                                        unifiedQuery = sample.ean
+                                        onLookupBarcode(sample.ean)
+                                    },
+                                    shape = RoundedCornerShape(50),
+                                    color = ObsidianGlass,
+                                    border = BorderStroke(0.85.dp, MinimalHairline)
+                                ) {
+                                    Text(
+                                        text = sample.label,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = TextStarlight,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -1705,23 +1964,23 @@ private fun NutritionBarcodeScannerContent(
                 is ScannerUiState.Loading -> {
                     Surface(
                         color = NightCardSurface,
-                        shape = RoundedCornerShape(18.dp),
-                        border = BorderStroke(1.dp, MinimalHairline),
+                        shape = RoundedCornerShape(16.dp),
+                        border = BorderStroke(0.85.dp, MinimalHairline),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
-                            modifier = Modifier.padding(18.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                            modifier = Modifier.padding(16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             CircularProgressIndicator(
-                                color = SyncSuccessGreen,
-                                modifier = Modifier.size(24.dp),
-                                strokeWidth = 2.5.dp
+                                color = ArcReactorCyan,
+                                modifier = Modifier.size(22.dp),
+                                strokeWidth = 2.dp
                             )
-                            Spacer(modifier = Modifier.width(14.dp))
                             Text(
                                 text = scannerState.statusMessage,
-                                style = MaterialTheme.typography.bodyMedium,
+                                style = MaterialTheme.typography.bodySmall,
                                 color = TextMoonlight
                             )
                         }
@@ -1730,19 +1989,24 @@ private fun NutritionBarcodeScannerContent(
 
                 is ScannerUiState.Error -> {
                     Surface(
-                        color = ConflictWarningRed.copy(alpha = 0.14f),
-                        shape = RoundedCornerShape(18.dp),
-                        border = BorderStroke(1.dp, ConflictWarningRed.copy(alpha = 0.45f)),
+                        color = StarkCrimson.copy(alpha = 0.11f),
+                        shape = RoundedCornerShape(16.dp),
+                        border = BorderStroke(0.85.dp, StarkCrimson.copy(alpha = 0.4f)),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Column(modifier = Modifier.padding(16.dp)) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
                             Text(
                                 text = scannerState.message,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = ConflictWarningRed
+                                style = MaterialTheme.typography.bodySmall,
+                                color = StarkCrimson
                             )
-                            Spacer(modifier = Modifier.height(8.dp))
-                            OutlinedButton(onClick = onResetScanner) {
+                            OutlinedButton(
+                                onClick = onResetScanner,
+                                border = BorderStroke(0.85.dp, MinimalHairline)
+                            ) {
                                 Text("Limpiar", color = TextStarlight)
                             }
                         }
@@ -1752,21 +2016,24 @@ private fun NutritionBarcodeScannerContent(
                 is ScannerUiState.SearchResults -> {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
-                            text = "Resultados encontrados (${scannerState.products.size}):",
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                            color = SyncSuccessGreen
+                            text = "RESULTADOS (${scannerState.products.size})",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = JetBrainsMonoFontFamily,
+                                letterSpacing = 0.8.sp
+                            ),
+                            color = ArcReactorCyan
                         )
                         scannerState.products.forEach { item ->
                             Surface(
                                 color = NightCardSurface,
                                 shape = RoundedCornerShape(14.dp),
-                                border = BorderStroke(1.dp, MinimalHairline),
+                                border = BorderStroke(0.85.dp, MinimalHairline),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clickable { onSelectProduct(item) }
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(14.dp),
+                                    modifier = Modifier.padding(12.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
@@ -1777,12 +2044,16 @@ private fun NutritionBarcodeScannerContent(
                                             color = TextMoonlight
                                         )
                                         Text(
-                                            text = "${item.brand} · ${item.caloriesPer100g} kcal/100g (P:${item.proteinPer100g}g C:${item.carbsPer100g}g G:${item.fatPer100g}g)",
-                                            style = MaterialTheme.typography.labelSmall,
+                                            text = "${item.brand} · ${item.caloriesPer100g} kcal/100g · P ${item.proteinPer100g}g · C ${item.carbsPer100g}g · G ${item.fatPer100g}g",
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontFamily = JetBrainsMonoFontFamily,
+                                                fontSize = 10.sp
+                                            ),
                                             color = TextMutedSlate
                                         )
                                     }
                                     if (item.nutriScore != null) {
+                                        Spacer(modifier = Modifier.width(8.dp))
                                         NutriScoreBadge(grade = item.nutriScore)
                                     }
                                 }
@@ -1793,20 +2064,22 @@ private fun NutritionBarcodeScannerContent(
 
                 is ScannerUiState.ProductFound -> {
                     val product = scannerState.product
-                    var gramsSlider by remember(product.barcode) {
-                        mutableFloatStateOf(product.servingGramsDefault.toFloat().coerceIn(10f, 600f))
-                    }
-                    val grams = gramsSlider.roundToInt().coerceAtLeast(1)
+                    val defaultG = product.servingGramsDefault.coerceIn(1, 5000)
+                    var gramsText by remember(product.barcode) { mutableStateOf(defaultG.toString()) }
+                    val calcGrams = gramsText.toIntOrNull()?.coerceIn(1, 5000) ?: defaultG
                     val (calcKcal, calcProtein, calcCarbs, calcFat) =
-                        NutritionDomainHelper.scaleProductForGrams(product, grams)
+                        NutritionDomainHelper.scaleProductForGrams(product, calcGrams)
 
                     Surface(
                         color = NightCardSurface,
-                        shape = RoundedCornerShape(22.dp),
-                        border = BorderStroke(1.5.dp, SyncSuccessGreen),
+                        shape = RoundedCornerShape(18.dp),
+                        border = BorderStroke(0.85.dp, ArcReactorCyan.copy(alpha = 0.4f)),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Column(modifier = Modifier.padding(18.dp)) {
+                        Column(
+                            modifier = Modifier.padding(15.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -1814,161 +2087,122 @@ private fun NutritionBarcodeScannerContent(
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = "PRODUCTO IDENTIFICADO",
-                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                        color = SyncSuccessGreen
-                                    )
-                                    Spacer(modifier = Modifier.height(4.dp))
-                                    Text(
                                         text = product.name,
-                                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                         color = TextMoonlight
                                     )
                                     Text(
-                                        text = "${product.brand} · Código: ${product.barcode}",
-                                        style = MaterialTheme.typography.bodySmall,
+                                        text = "${product.brand} · EAN ${product.barcode}",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontFamily = JetBrainsMonoFontFamily,
+                                            fontSize = 10.5.sp
+                                        ),
                                         color = TextMutedSlate
                                     )
                                 }
                                 if (product.nutriScore != null) {
+                                    Spacer(modifier = Modifier.width(8.dp))
                                     NutriScoreBadge(grade = product.nutriScore)
                                 }
                             }
 
-                            Spacer(modifier = Modifier.height(14.dp))
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = "Porción a registrar:",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = TextStarlight
-                                )
-                                Text(
-                                    text = "$grams g",
-                                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                                    color = NocturnalAmber
-                                )
-                            }
-                            Slider(
-                                value = gramsSlider,
-                                onValueChange = { gramsSlider = it },
-                                valueRange = 10f..600f,
-                                colors = SliderDefaults.colors(
-                                    thumbColor = NocturnalAmber,
-                                    activeTrackColor = NocturnalAmber
-                                )
+                            MacroTelemetryStrip(
+                                kcal = calcKcal,
+                                proteinG = calcProtein,
+                                carbsG = calcCarbs,
+                                fatG = calcFat
                             )
 
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.Bottom
                             ) {
-                                listOf(30, 60, 100, 150, 250).forEach { preset ->
-                                    FilterChip(
-                                        selected = grams == preset,
-                                        onClick = { gramsSlider = preset.toFloat() },
-                                        label = { Text("${preset}g") }
-                                    )
-                                }
-                            }
-
-                            Spacer(modifier = Modifier.height(12.dp))
-
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(NightBgDeep)
-                                    .border(1.dp, MinimalHairline, RoundedCornerShape(14.dp))
-                                    .padding(12.dp),
-                                horizontalArrangement = Arrangement.SpaceEvenly
-                            ) {
-                                MacroStatPill("KCAL", "$calcKcal", NocturnalAmber)
-                                MacroStatPill("PROTEÍNA", "${calcProtein}g", SyncSuccessGreen)
-                                MacroStatPill("CARBOS", "${calcCarbs}g", MoonlightCyan)
-                                MacroStatPill("GRASAS", "${calcFat}g", EnfoqueCoralSoft)
-                            }
-
-                            Spacer(modifier = Modifier.height(12.dp))
-
-                            Text(
-                                text = "Guardar en comida:",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = TextStarlight
-                            )
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                MealType.entries.forEach { meal ->
-                                    FilterChip(
-                                        selected = selectedMealType == meal,
-                                        onClick = { selectedMealType = meal },
-                                        label = { Text("${meal.iconEmoji} ${meal.labelEs}") },
-                                        colors = FilterChipDefaults.filterChipColors(
-                                            selectedContainerColor = NocturnalAmber.copy(alpha = 0.25f),
-                                            selectedLabelColor = NocturnalAmber
+                                OutlinedTextField(
+                                    value = gramsText,
+                                    onValueChange = { raw -> gramsText = raw.filter { it.isDigit() }.take(4) },
+                                    label = { Text("Gramos") },
+                                    singleLine = true,
+                                    colors = hudTextFieldColors(),
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    modifier = Modifier.width(96.dp)
+                                )
+                                Row(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    listOf(
+                                        30 to "30g",
+                                        100 to "100g",
+                                        defaultG to "1 envase"
+                                    ).distinctBy { it.first }.forEach { (preset, label) ->
+                                        val selected = calcGrams == preset
+                                        HudSelectableChip(
+                                            label = label,
+                                            selected = selected,
+                                            onClick = { gramsText = preset.toString() }
                                         )
-                                    )
+                                    }
                                 }
                             }
 
-                            Spacer(modifier = Modifier.height(14.dp))
+                            Slider(
+                                value = calcGrams.toFloat().coerceIn(10f, 500f),
+                                onValueChange = { gramsText = it.roundToInt().coerceAtLeast(1).toString() },
+                                valueRange = 10f..500f,
+                                colors = SliderDefaults.colors(
+                                    thumbColor = ArcReactorCyan,
+                                    activeTrackColor = ArcReactorCyan,
+                                    inactiveTrackColor = ObsidianGlass
+                                )
+                            )
+
+                            MealTypeSelectorRow(
+                                selectedMeal = selectedMealType,
+                                onSelect = { selectedMealType = it }
+                            )
 
                             Button(
                                 onClick = {
                                     onLogProduct(
                                         selectedMealType,
                                         product,
-                                        grams,
+                                        calcGrams,
                                         calcKcal,
                                         calcProtein,
                                         calcCarbs,
                                         calcFat
                                     )
                                 },
-                                shape = RoundedCornerShape(14.dp),
+                                shape = RoundedCornerShape(12.dp),
                                 colors = ButtonDefaults.buttonColors(
-                                    containerColor = SyncSuccessGreen,
-                                    contentColor = Color(0xFF061610)
+                                    containerColor = ArcReactorCyan,
+                                    contentColor = NightBgDeep
                                 ),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(50.dp)
+                                    .height(46.dp)
                                     .testTag("confirm_log_scanned_product")
                             ) {
-                                Icon(Icons.Default.CheckCircle, contentDescription = null)
-                                Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    text = "Registrar en ${selectedMealType.labelEs} ($calcKcal kcal)",
+                                    text = "Añadir a ${selectedMealType.labelEs} · $calcKcal kcal",
                                     fontWeight = FontWeight.Bold
                                 )
                             }
 
-                            Spacer(modifier = Modifier.height(8.dp))
-
                             OutlinedButton(
                                 onClick = {
-                                    manualBarcodeInput = ""
+                                    unifiedQuery = ""
                                     onResetScanner()
-                                    if (hasCameraPermission) {
-                                        isCameraActive = true
-                                    }
+                                    if (hasCameraPermission) isCameraActive = true
                                 },
                                 shape = RoundedCornerShape(12.dp),
-                                border = BorderStroke(1.dp, MinimalHairline),
+                                border = BorderStroke(0.85.dp, MinimalHairline),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                Icon(Icons.Default.QrCodeScanner, contentDescription = null, tint = TextStarlight, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text("Escanear otro código", color = TextStarlight)
+                                Text("Escanear otro producto", color = TextStarlight)
                             }
                         }
                     }
@@ -1982,11 +2216,13 @@ private fun NutritionBarcodeScannerContent(
 @Composable
 private fun NutritionPlateAiContent(
     plateAiState: PlateAiUiState,
+    recentAiPlates: List<NutritionMealLogEntity>,
     defaultMealType: MealType,
     hasGeminiKey: Boolean,
     onOpenApiKeyDialog: () -> Unit,
     onAnalyzePhoto: (Bitmap?, String) -> Unit,
     onResetAiState: () -> Unit,
+    onQuickRepeatAiPlate: (NutritionMealLogEntity) -> Unit,
     onLogAnalyzedPlate: (
         mealType: MealType,
         dishName: String,
@@ -1996,16 +2232,25 @@ private fun NutritionPlateAiContent(
         carbs: Int,
         fat: Int,
         ingredientsSummary: String
-    ) -> Unit,
-    onBackToToday: () -> Unit
+    ) -> Unit
 ) {
     val context = LocalContext.current
     var userHint by remember { mutableStateOf("") }
-    var useDescriptionContext by remember { mutableStateOf(false) }
+    var showNoteInput by remember { mutableStateOf(false) }
     var capturedBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var selectedMealType by remember(defaultMealType) { mutableStateOf(defaultMealType) }
-    var showLiveAiCamera by remember { mutableStateOf(true) }
+    var isCameraPaused by remember { mutableStateOf(false) }
+    var torchEnabled by remember { mutableStateOf(false) }
+    var isCapturingPhoto by remember { mutableStateOf(false) }
+    var liveImageCapture by remember { mutableStateOf<ImageCapture?>(null) }
     var livePreviewRef by remember { mutableStateOf<PreviewView?>(null) }
+
+    val captureExecutor = remember { Executors.newSingleThreadExecutor() }
+    DisposableEffect(Unit) {
+        onDispose {
+            captureExecutor.shutdown()
+        }
+    }
 
     var hasCameraPermission by remember {
         mutableStateOf(
@@ -2020,6 +2265,7 @@ private fun NutritionPlateAiContent(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
         hasCameraPermission = granted
+        if (granted) isCameraPaused = false
     }
 
     val takePictureLauncher = rememberLauncherForActivityResult(
@@ -2027,7 +2273,7 @@ private fun NutritionPlateAiContent(
     ) { bitmap ->
         if (bitmap != null) {
             capturedBitmap = bitmap
-            val effectiveHint = if (useDescriptionContext) userHint else ""
+            val effectiveHint = if (showNoteInput) userHint else ""
             onAnalyzePhoto(bitmap, effectiveHint)
         }
     }
@@ -2039,765 +2285,898 @@ private fun NutritionPlateAiContent(
             val bmp = decodeUriToMutableBitmap(context, uri)
             if (bmp != null) {
                 capturedBitmap = bmp
-                val effectiveHint = if (useDescriptionContext) userHint else ""
+                val effectiveHint = if (showNoteInput) userHint else ""
                 onAnalyzePhoto(bmp, effectiveHint)
             }
         }
     }
 
+    val showAnalyzedResult = plateAiState is PlateAiUiState.Analyzed
+
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
             .navigationBarsPadding(),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(11.dp)
     ) {
-        item {
-            Surface(
-                color = NightCardSurface,
-                shape = RoundedCornerShape(20.dp),
-                border = BorderStroke(1.dp, MinimalHairline),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Escáner Visual IA · Productos, Tablas y Platos",
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                color = TextMoonlight
-                            )
-                            Text(
-                                text = if (hasGeminiKey) {
-                                    "Gemini Vision (3.5 Flash-Lite / 4 Hydrogen) + OCR activo"
-                                } else {
-                                    "OCR de Tablas Nutricionales + Reconocimiento de Envases activo · Pulsa Configurar API para Gemini Vision"
-                                },
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (hasGeminiKey) SyncSuccessGreen else NocturnalAmber
-                            )
-                        }
-                        TextButton(onClick = onOpenApiKeyDialog) {
-                            Text(
-                                text = if (hasGeminiKey) "API Key ✓" else "Configurar API",
-                                color = if (hasGeminiKey) SyncSuccessGreen else NocturnalAmber,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    // Selector de modo: 1) Solo Foto (Automático) vs 2) Foto + Descripción
-                    Text(
-                        text = "¿Cómo quieres analizar el alimento?",
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                        color = TextStarlight
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        FilterChip(
-                            selected = !useDescriptionContext,
-                            onClick = { useDescriptionContext = false },
-                            label = { Text("📷 Solo Foto (Auto)", maxLines = 1) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = SyncSuccessGreen.copy(alpha = 0.22f),
-                                selectedLabelColor = SyncSuccessGreen
-                            ),
-                            modifier = Modifier.weight(1f)
-                        )
-                        FilterChip(
-                            selected = useDescriptionContext,
-                            onClick = { useDescriptionContext = true },
-                            label = { Text("📝 Foto + Nota", maxLines = 1) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = NocturnalAmber.copy(alpha = 0.25f),
-                                selectedLabelColor = NocturnalAmber
-                            ),
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = "💡 Haz foto al frontal del envase (ej. Almendras, Tortitas), a la tabla nutricional trasera (kcal / proteínas / hidratos / grasas) o a tu plato servido.",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = TextMutedSlate
-                    )
-
-                    if (useDescriptionContext) {
-                        Spacer(modifier = Modifier.height(8.dp))
-                        OutlinedTextField(
-                            value = userHint,
-                            onValueChange = { userHint = it },
-                            label = { Text("Nota opcional para la IA (ej. 2 pechugas, gramos...)") },
-                            placeholder = { Text("Ej: Son 2 pechugas de pollo a la plancha con arroz") },
-                            maxLines = 2,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("ai_plate_hint_input")
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    // Visor en vivo de Alta Resolución (para leer tablas nutricionales y envases con nitidez total)
-                    if (hasCameraPermission && showLiveAiCamera) {
-                        val lifecycleOwner = LocalLifecycleOwner.current
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(220.dp)
-                                .clip(RoundedCornerShape(16.dp))
-                                .border(1.5.dp, NocturnalAmber.copy(alpha = 0.7f), RoundedCornerShape(16.dp))
-                        ) {
-                            AndroidView(
-                                modifier = Modifier.fillMaxSize(),
-                                factory = { ctx ->
-                                    val pv = PreviewView(ctx)
-                                    livePreviewRef = pv
-                                    val cameraProviderFuture = ProcessCameraProvider.getInstance(ctx)
-                                    cameraProviderFuture.addListener({
-                                        try {
-                                            val cameraProvider = cameraProviderFuture.get()
-                                            val preview = Preview.Builder().build().also {
-                                                it.surfaceProvider = pv.surfaceProvider
-                                            }
-                                            cameraProvider.unbindAll()
-                                            cameraProvider.bindToLifecycle(
-                                                lifecycleOwner,
-                                                CameraSelector.DEFAULT_BACK_CAMERA,
-                                                preview
-                                            )
-                                        } catch (e: Exception) {
-                                            Log.e("NutritionAiCam", "Preview bind failed", e)
-                                        }
-                                    }, ContextCompat.getMainExecutor(ctx))
-                                    pv
-                                }
-                            )
-                            Surface(
-                                color = Color.Black.copy(alpha = 0.65f),
-                                shape = RoundedCornerShape(8.dp),
-                                modifier = Modifier
-                                    .align(Alignment.TopCenter)
-                                    .padding(top = 8.dp)
-                            ) {
-                                Text(
-                                    text = "Enfoca el Producto, la Tabla Nutricional o el Plato",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = NocturnalAmber,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                                )
+        if (!showAnalyzedResult) {
+            // Camera-First HUD Viewfinder
+            item {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(296.dp)
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(ObsidianGlass)
+                        .border(0.85.dp, MinimalHairline, RoundedCornerShape(18.dp))
+                ) {
+                    if (hasCameraPermission && !isCameraPaused) {
+                        CameraAiPlatePreview(
+                            torchEnabled = torchEnabled,
+                            onCameraReady = { capture, previewView ->
+                                liveImageCapture = capture
+                                livePreviewRef = previewView
                             }
-                            Button(
-                                onClick = {
-                                    val frameBmp = livePreviewRef?.bitmap
-                                    if (frameBmp != null) {
-                                        capturedBitmap = frameBmp
-                                        val effectiveHint = if (useDescriptionContext) userHint else ""
-                                        onAnalyzePhoto(frameBmp, effectiveHint)
-                                    } else {
-                                        takePictureLauncher.launch(null)
-                                    }
-                                },
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = NocturnalAmber,
-                                    contentColor = Color(0xFF1A1205)
-                                ),
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier
-                                    .align(Alignment.BottomCenter)
-                                    .padding(bottom = 10.dp)
-                                    .testTag("capture_live_ai_photo_button")
-                            ) {
-                                Icon(Icons.Default.CameraAlt, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Capturar e Identificar con IA", fontWeight = FontWeight.Bold)
-                            }
-                        }
-                        Spacer(modifier = Modifier.height(10.dp))
-                    } else if (!hasCameraPermission) {
-                        OutlinedButton(
-                            onClick = { cameraPermissionLauncher.launch(Manifest.permission.CAMERA) },
-                            shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(1.dp, NocturnalAmber),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Icon(Icons.Default.CameraAlt, contentDescription = null, tint = NocturnalAmber)
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Activar Cámara HD en Vivo para Tablas y Envases", color = NocturnalAmber)
-                        }
-                        Spacer(modifier = Modifier.height(10.dp))
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Button(
-                            onClick = {
-                                val frameBmp = if (hasCameraPermission && showLiveAiCamera) livePreviewRef?.bitmap else null
-                                if (frameBmp != null) {
-                                    capturedBitmap = frameBmp
-                                    val effectiveHint = if (useDescriptionContext) userHint else ""
-                                    onAnalyzePhoto(frameBmp, effectiveHint)
-                                } else {
-                                    takePictureLauncher.launch(null)
-                                }
-                            },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = NocturnalAmber,
-                                contentColor = Color(0xFF1A1205)
-                            ),
-                            shape = RoundedCornerShape(14.dp),
+                        )
+                        HudCornerReticles(
+                            color = ArcReactorCyan.copy(alpha = 0.8f),
                             modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp)
-                                .testTag("take_plate_photo_button")
-                        ) {
-                            Icon(Icons.Default.CameraAlt, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = if (useDescriptionContext) "Foto + Nota" else "Hacer Foto",
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1
-                            )
-                        }
-
-                        OutlinedButton(
-                            onClick = {
-                                pickMediaLauncher.launch(
-                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                )
-                            },
-                            shape = RoundedCornerShape(14.dp),
+                                .fillMaxSize()
+                                .padding(start = 26.dp, end = 26.dp, top = 46.dp, bottom = 72.dp)
+                        )
+                    } else {
+                        Column(
                             modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp)
-                                .testTag("pick_gallery_photo_button")
-                        ) {
-                            Icon(Icons.Default.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Galería", color = TextStarlight, maxLines = 1)
-                        }
-                    }
-
-                    if (useDescriptionContext && userHint.isNotBlank()) {
-                        Spacer(modifier = Modifier.height(8.dp))
-                        OutlinedButton(
-                            onClick = { onAnalyzePhoto(capturedBitmap, userHint) },
-                            shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(1.dp, NocturnalAmber.copy(alpha = 0.5f)),
-                            modifier = Modifier.fillMaxWidth()
+                                .fillMaxSize()
+                                .padding(20.dp),
+                            verticalArrangement = Arrangement.Center,
+                            horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             Icon(
-                                imageVector = Icons.Default.AutoAwesome,
+                                imageVector = Icons.Default.CameraAlt,
                                 contentDescription = null,
-                                tint = NocturnalAmber,
-                                modifier = Modifier.size(16.dp)
+                                tint = ArcReactorCyan,
+                                modifier = Modifier.size(30.dp)
                             )
-                            Spacer(modifier = Modifier.width(6.dp))
+                            Spacer(modifier = Modifier.height(8.dp))
                             Text(
-                                text = "Recalcular con esta descripción",
-                                color = NocturnalAmber,
-                                fontWeight = FontWeight.SemiBold
+                                text = if (!hasCameraPermission) {
+                                    "Activa la cámara para analizar platos o etiquetas"
+                                } else {
+                                    "Cámara en pausa"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextStarlight
                             )
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Surface(
+                                onClick = {
+                                    if (!hasCameraPermission) {
+                                        cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                                    } else {
+                                        isCameraPaused = false
+                                    }
+                                },
+                                shape = RoundedCornerShape(50),
+                                color = ArcReactorCyan.copy(alpha = 0.16f),
+                                border = BorderStroke(0.85.dp, ArcReactorCyan.copy(alpha = 0.5f))
+                            ) {
+                                Text(
+                                    text = if (!hasCameraPermission) "Activar cámara HD" else "Reanudar cámara",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    color = ArcReactorCyan,
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
+                                )
+                            }
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    Text(
-                        text = "Ejemplos rápidos (con contexto de preparación):",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = TextMutedSlate
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-
+                    // Top HUD bar: Gemini Status Pill + Torch/Pause
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            .align(Alignment.TopCenter)
+                            .padding(10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        val sampleDishes = listOf(
-                            "2 Pechugas de pollo a la plancha con arroz",
-                            "Pollo con arroz basmati y brócoli",
-                            "Poke de salmón, quinoa y aguacate",
-                            "Bowl de avena, proteína y plátano",
-                            "Tortilla de 3 huevos con tostada integral",
-                            "Pasta integral boloñesa magra"
-                        )
-                        sampleDishes.forEach { dish ->
-                            FilterChip(
-                                selected = userHint == dish,
-                                onClick = {
-                                    userHint = dish
-                                    useDescriptionContext = true
-                                    onAnalyzePhoto(capturedBitmap, dish)
-                                },
-                                label = { Text(dish) }
+                        Surface(
+                            onClick = onOpenApiKeyDialog,
+                            shape = RoundedCornerShape(50),
+                            color = Color(0xCC0A0C10),
+                            border = BorderStroke(
+                                0.85.dp,
+                                if (hasGeminiKey) DoomEmerald.copy(alpha = 0.4f) else StarkGold.copy(alpha = 0.45f)
                             )
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(6.5.dp)
+                                        .clip(CircleShape)
+                                        .background(if (hasGeminiKey) DoomEmerald else StarkGold)
+                                )
+                                Text(
+                                    text = if (hasGeminiKey) "Gemini Vision · Activo" else "OCR Local · Configurar API",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = JetBrainsMonoFontFamily,
+                                        fontSize = 10.sp
+                                    ),
+                                    color = TextMoonlight
+                                )
+                            }
+                        }
+
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            if (hasCameraPermission && !isCameraPaused) {
+                                ViewfinderCircleIconButton(
+                                    icon = if (torchEnabled) Icons.Filled.FlashOn else Icons.Filled.FlashOff,
+                                    contentDescription = "Linterna",
+                                    active = torchEnabled,
+                                    activeColor = StarkGold,
+                                    onClick = { torchEnabled = !torchEnabled }
+                                )
+                            }
+                            if (hasCameraPermission) {
+                                ViewfinderCircleIconButton(
+                                    icon = if (isCameraPaused) Icons.Filled.PlayArrow else Icons.Filled.Pause,
+                                    contentDescription = if (isCameraPaused) "Reanudar cámara" else "Pausar cámara",
+                                    active = isCameraPaused,
+                                    activeColor = ArcReactorCyan,
+                                    onClick = {
+                                        isCameraPaused = !isCameraPaused
+                                        if (isCameraPaused) torchEnabled = false
+                                    }
+                                )
+                            }
+                        }
+                    }
+
+                    // Bottom Pro Camera Dock (ONE shutter button)
+                    Surface(
+                        color = Color(0xCC0A0C10),
+                        shape = RoundedCornerShape(16.dp),
+                        border = BorderStroke(0.85.dp, MinimalHairline),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .align(Alignment.BottomCenter)
+                            .padding(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 7.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Surface(
+                                onClick = {
+                                    pickMediaLauncher.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                    )
+                                },
+                                shape = RoundedCornerShape(50),
+                                color = ObsidianGlass,
+                                border = BorderStroke(0.85.dp, MinimalHairline),
+                                modifier = Modifier.testTag("pick_gallery_photo_button")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.PhotoLibrary,
+                                        contentDescription = null,
+                                        tint = TextStarlight,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Text(
+                                        text = "Galería",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = TextStarlight
+                                    )
+                                }
+                            }
+
+                            // Single Double-Ring Circular HUD Shutter
+                            val shutterEnabled = !isCapturingPhoto && plateAiState !is PlateAiUiState.Analyzing
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(54.dp)
+                                    .clip(CircleShape)
+                                    .border(
+                                        2.dp,
+                                        if (shutterEnabled) ArcReactorCyan else TextMutedSlate,
+                                        CircleShape
+                                    )
+                                    .clickable(enabled = shutterEnabled) {
+                                        val effectiveHint = if (showNoteInput) userHint else ""
+                                        if (hasCameraPermission && !isCameraPaused) {
+                                            isCapturingPhoto = true
+                                            captureSharpPlateBitmap(
+                                                context = context,
+                                                imageCapture = liveImageCapture,
+                                                previewView = livePreviewRef,
+                                                executor = captureExecutor
+                                            ) { bmp ->
+                                                isCapturingPhoto = false
+                                                if (bmp != null) {
+                                                    capturedBitmap = bmp
+                                                    onAnalyzePhoto(bmp, effectiveHint)
+                                                } else {
+                                                    takePictureLauncher.launch(null)
+                                                }
+                                            }
+                                        } else {
+                                            takePictureLauncher.launch(null)
+                                        }
+                                    }
+                                    .padding(4.dp)
+                                    .testTag("capture_live_ai_photo_button")
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .clip(CircleShape)
+                                        .background(
+                                            if (shutterEnabled) {
+                                                Brush.linearGradient(listOf(TextMoonlight, ArcReactorCyan.copy(alpha = 0.72f)))
+                                            } else {
+                                                Brush.linearGradient(listOf(TextMutedSlate, TextMutedSlate))
+                                            }
+                                        )
+                                )
+                            }
+
+                            Surface(
+                                onClick = { showNoteInput = !showNoteInput },
+                                shape = RoundedCornerShape(50),
+                                color = if (showNoteInput) ArcReactorCyan.copy(alpha = 0.14f) else ObsidianGlass,
+                                border = BorderStroke(
+                                    0.85.dp,
+                                    if (showNoteInput) ArcReactorCyan.copy(alpha = 0.55f) else MinimalHairline
+                                )
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Edit,
+                                        contentDescription = null,
+                                        tint = if (showNoteInput) ArcReactorCyan else TextStarlight,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Text(
+                                        text = "Nota IA",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = if (showNoteInput) ArcReactorCyan else TextStarlight
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // Analyzing Scrim Overlay
+                    if (isCapturingPhoto || plateAiState is PlateAiUiState.Analyzing) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(Color(0xD80A0C10)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                CircularProgressIndicator(
+                                    color = ArcReactorCyan,
+                                    modifier = Modifier.size(30.dp),
+                                    strokeWidth = 2.5.dp
+                                )
+                                Text(
+                                    text = if (isCapturingPhoto) "Capturando imagen HD…" else "Analizando plato con Gemini Vision…",
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontFamily = JetBrainsMonoFontFamily,
+                                        fontSize = 11.sp
+                                    ),
+                                    color = ArcReactorCyan
+                                )
+                            }
                         }
                     }
                 }
             }
-        }
 
-        item {
-            when (plateAiState) {
-                is PlateAiUiState.Idle -> Unit
-
-                is PlateAiUiState.Analyzing -> {
+            // Collapsible 1-line Nota IA Drawer
+            item {
+                AnimatedVisibility(visible = showNoteInput) {
                     Surface(
                         color = NightCardSurface,
-                        shape = RoundedCornerShape(20.dp),
-                        border = BorderStroke(1.dp, NocturnalAmber),
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(0.85.dp, ArcReactorCyan.copy(alpha = 0.4f)),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Column(
-                            modifier = Modifier.padding(20.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
+                        Row(
+                            modifier = Modifier.padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            if (plateAiState.bitmap != null) {
-                                Image(
-                                    bitmap = plateAiState.bitmap.asImageBitmap(),
-                                    contentDescription = "Analizando plato",
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(160.dp)
-                                        .clip(RoundedCornerShape(14.dp)),
-                                    contentScale = ContentScale.Crop
-                                )
-                                Spacer(modifier = Modifier.height(12.dp))
-                            }
-                            CircularProgressIndicator(color = NocturnalAmber)
-                            Spacer(modifier = Modifier.height(10.dp))
-                            Text(
-                                text = "Identificando ingredientes, pesos en gramos y macronutrientes...",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = NocturnalAmber
+                            OutlinedTextField(
+                                value = userHint,
+                                onValueChange = { userHint = it },
+                                placeholder = {
+                                    Text(
+                                        "Ej: hecho en airfryer sin aceite, 2 filetes…",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = TextMutedSlate
+                                    )
+                                },
+                                singleLine = true,
+                                colors = hudTextFieldColors(),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("ai_plate_hint_input")
                             )
+                            if (capturedBitmap != null && userHint.isNotBlank()) {
+                                Surface(
+                                    onClick = { onAnalyzePhoto(capturedBitmap, userHint) },
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = ArcReactorCyan.copy(alpha = 0.16f),
+                                    border = BorderStroke(0.85.dp, ArcReactorCyan.copy(alpha = 0.5f))
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.AutoAwesome,
+                                        contentDescription = "Recalcular con nota",
+                                        tint = ArcReactorCyan,
+                                        modifier = Modifier.padding(12.dp).size(18.dp)
+                                    )
+                                }
+                            }
                         }
                     }
                 }
+            }
 
-                is PlateAiUiState.Error -> {
+            if (plateAiState is PlateAiUiState.Error) {
+                item {
                     Surface(
-                        color = ConflictWarningRed.copy(alpha = 0.14f),
-                        shape = RoundedCornerShape(18.dp),
-                        border = BorderStroke(1.dp, ConflictWarningRed.copy(alpha = 0.45f)),
+                        color = StarkCrimson.copy(alpha = 0.11f),
+                        shape = RoundedCornerShape(15.dp),
+                        border = BorderStroke(0.85.dp, StarkCrimson.copy(alpha = 0.45f)),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Column(modifier = Modifier.padding(16.dp)) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
                             Text(
                                 text = plateAiState.message,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = ConflictWarningRed
+                                style = MaterialTheme.typography.bodySmall,
+                                color = StarkCrimson
                             )
-                            Spacer(modifier = Modifier.height(10.dp))
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Button(
-                                    onClick = { onAnalyzePhoto(plateAiState.bitmap, userHint) },
+                                    onClick = {
+                                        onAnalyzePhoto(
+                                            plateAiState.bitmap,
+                                            if (showNoteInput) userHint else ""
+                                        )
+                                    },
                                     colors = ButtonDefaults.buttonColors(
-                                        containerColor = NocturnalAmber,
-                                        contentColor = Color(0xFF1A1205)
+                                        containerColor = ArcReactorCyan,
+                                        contentColor = NightBgDeep
                                     )
                                 ) {
-                                    Text("Reintentar")
+                                    Text("Reintentar", fontWeight = FontWeight.Bold)
                                 }
-                                OutlinedButton(onClick = onResetAiState) {
+                                OutlinedButton(
+                                    onClick = onResetAiState,
+                                    border = BorderStroke(0.85.dp, MinimalHairline)
+                                ) {
                                     Text("Limpiar", color = TextStarlight)
                                 }
                             }
                         }
                     }
                 }
+            }
 
-                is PlateAiUiState.Analyzed -> {
-                    val result = plateAiState.result
-                    val baseGrams = result.estimatedTotalGrams.coerceAtLeast(1)
-                    var dishNameInput by remember(result) { mutableStateOf(result.dishName) }
-                    var gramsInput by remember(result) { mutableStateOf(result.estimatedTotalGrams.toString()) }
-                    var kcalInput by remember(result) { mutableStateOf(result.totalCalories.toString()) }
-                    var proteinInput by remember(result) { mutableStateOf(result.proteinGrams.toString()) }
-                    var carbsInput by remember(result) { mutableStateOf(result.carbsGrams.toString()) }
-                    var fatInput by remember(result) { mutableStateOf(result.fatGrams.toString()) }
-
-                    fun applyGramsScale(newGramsText: String) {
-                        val cleaned = newGramsText.filter { ch -> ch.isDigit() }
-                        gramsInput = cleaned
-                        val g = cleaned.toIntOrNull()
-                        if (g != null && g > 0) {
-                            val ratio = g.toDouble() / baseGrams.toDouble()
-                            kcalInput = (result.totalCalories * ratio).roundToInt().toString()
-                            proteinInput = (result.proteinGrams * ratio).roundToInt().toString()
-                            carbsInput = (result.carbsGrams * ratio).roundToInt().toString()
-                            fatInput = (result.fatGrams * ratio).roundToInt().toString()
-                        }
-                    }
-
-                    Surface(
-                        color = NightCardSurface,
-                        shape = RoundedCornerShape(22.dp),
-                        border = BorderStroke(1.5.dp, NocturnalAmber),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(modifier = Modifier.padding(18.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Row(
-                                    modifier = Modifier.weight(1f),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.AutoAwesome,
-                                        contentDescription = null,
-                                        tint = NocturnalAmber
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(
-                                        text = if (result.usedLiveGeminiApi) {
-                                            val modelBadge = result.modelUsed.ifBlank { "gemini-vision" }
-                                            "GEMINI VISION · ${modelBadge.uppercase(Locale.ROOT)}"
-                                        } else {
-                                            "IDENTIFICACIÓN AUTOMÁTICA IA + OCR"
-                                        },
-                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                        color = NocturnalAmber,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                                if (result.confidencePercent > 0) {
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Surface(
-                                        color = SyncSuccessGreen.copy(alpha = 0.16f),
-                                        shape = RoundedCornerShape(50),
-                                        border = BorderStroke(1.dp, SyncSuccessGreen.copy(alpha = 0.4f))
-                                    ) {
-                                        Text(
-                                            text = "${result.confidencePercent}% conf.",
-                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                            color = SyncSuccessGreen,
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                        )
-                                    }
-                                }
-                            }
-
-                            if (plateAiState.bitmap != null) {
-                                Spacer(modifier = Modifier.height(10.dp))
-                                Image(
-                                    bitmap = plateAiState.bitmap.asImageBitmap(),
-                                    contentDescription = "Foto analizada",
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(165.dp)
-                                        .clip(RoundedCornerShape(14.dp)),
-                                    contentScale = ContentScale.Crop
-                                )
-                            }
-
-                            Spacer(modifier = Modifier.height(12.dp))
-
-                            OutlinedTextField(
-                                value = dishNameInput,
-                                onValueChange = { dishNameInput = it },
-                                label = { Text("Plato / Alimento identificado") },
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth()
+            // Recent Real AI Plates (1-Tap Re-log)
+            if (plateAiState !is PlateAiUiState.Analyzing) {
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 2.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "ÚLTIMOS PLATOS IA",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    fontSize = 10.sp,
+                                    letterSpacing = 0.8.sp
+                                ),
+                                color = TextMutedSlate
                             )
+                            Text(
+                                text = "1 toque",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    fontSize = 10.sp
+                                ),
+                                color = ArcReactorCyan
+                            )
+                        }
 
-                            if (result.visualDescription.isNotBlank()) {
-                                Spacer(modifier = Modifier.height(10.dp))
-                                Surface(
-                                    color = NightBgDeep,
-                                    shape = RoundedCornerShape(12.dp),
-                                    border = BorderStroke(1.dp, NocturnalAmber.copy(alpha = 0.35f)),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Column(modifier = Modifier.padding(12.dp)) {
-                                        Text(
-                                            text = "Qué ve la IA en la foto:",
-                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                            color = NocturnalAmber
-                                        )
-                                        Spacer(modifier = Modifier.height(4.dp))
-                                        Text(
-                                            text = result.visualDescription,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = TextMoonlight
-                                        )
-                                    }
-                                }
+                        if (recentAiPlates.isEmpty()) {
+                            Surface(
+                                color = NightCardSurface,
+                                shape = RoundedCornerShape(14.dp),
+                                border = BorderStroke(0.85.dp, MinimalHairline),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = "Enfoca tu plato o la tabla nutricional y pulsa el disparador circular para analizar al instante.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = TextMutedSlate,
+                                    modifier = Modifier.padding(14.dp)
+                                )
                             }
-
-                            Spacer(modifier = Modifier.height(10.dp))
-
-                            if (result.itemizedFoods.isNotEmpty()) {
-                                Text(
-                                    text = "Elementos detectados (${result.itemizedFoods.size}):",
-                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                    color = TextStarlight
-                                )
-                                Spacer(modifier = Modifier.height(6.dp))
-                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    result.itemizedFoods.forEach { item ->
-                                        Surface(
-                                            color = NightBgDeep,
-                                            shape = RoundedCornerShape(10.dp),
-                                            border = BorderStroke(1.dp, MinimalHairline),
-                                            modifier = Modifier.fillMaxWidth()
-                                        ) {
-                                            Row(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .padding(horizontal = 10.dp, vertical = 8.dp),
-                                                horizontalArrangement = Arrangement.SpaceBetween,
-                                                verticalAlignment = Alignment.CenterVertically
-                                            ) {
-                                                Column(modifier = Modifier.weight(1f)) {
-                                                    Text(
-                                                        text = if (item.quantityLabel.isNotBlank()) {
-                                                            "${item.quantityLabel} · ${item.name}"
-                                                        } else {
-                                                            item.name
-                                                        },
-                                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                                        color = TextMoonlight
-                                                    )
-                                                    Text(
-                                                        text = "~${item.estimatedGrams}g · P ${item.proteinG}g · C ${item.carbsG}g · G ${item.fatG}g",
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        color = TextMutedSlate
-                                                    )
-                                                }
-                                                Spacer(modifier = Modifier.width(8.dp))
-                                                Text(
-                                                    text = "${item.calories} kcal",
-                                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                                    color = SyncSuccessGreen
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            } else if (result.detectedIngredients.isNotEmpty()) {
-                                Text(
-                                    text = "Desglose detectado:",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = TextStarlight
-                                )
-                                Spacer(modifier = Modifier.height(6.dp))
-                                FlowRow(
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        } else {
+                            Surface(
+                                color = NightCardSurface,
+                                shape = RoundedCornerShape(15.dp),
+                                border = BorderStroke(0.85.dp, MinimalHairline),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(10.dp),
                                     verticalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
-                                    result.detectedIngredients.forEach { item ->
-                                        Surface(
-                                            color = NightBgDeep,
-                                            shape = RoundedCornerShape(8.dp),
-                                            border = BorderStroke(1.dp, MinimalHairline)
+                                    recentAiPlates.forEach { plate ->
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(ObsidianGlass)
+                                                .border(0.85.dp, MinimalHairline.copy(alpha = 0.7f), RoundedCornerShape(10.dp))
+                                                .clickable { onQuickRepeatAiPlate(plate) }
+                                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween
                                         ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = plate.foodName,
+                                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                                                    color = TextMoonlight,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Text(
+                                                    text = "${plate.servingGrams} g · ${plate.proteinG}P · ${plate.carbsG}C · ${plate.fatG}G",
+                                                    style = MaterialTheme.typography.labelSmall.copy(
+                                                        fontFamily = JetBrainsMonoFontFamily,
+                                                        fontSize = 10.sp
+                                                    ),
+                                                    color = TextMutedSlate
+                                                )
+                                            }
+                                            Spacer(modifier = Modifier.width(8.dp))
                                             Text(
-                                                text = item,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = SyncSuccessGreen,
-                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                                text = "+${plate.calories} kcal",
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontFamily = JetBrainsMonoFontFamily,
+                                                    fontWeight = FontWeight.Bold
+                                                ),
+                                                color = ArcReactorCyan
                                             )
                                         }
                                     }
                                 }
                             }
+                        }
+                    }
+                }
+            }
+        } else {
+            // Minimalist AI Result Card
+            val result = plateAiState.result
+            item {
+                val baseGrams = result.estimatedTotalGrams.coerceAtLeast(1)
+                var dishNameInput by remember(result) { mutableStateOf(result.dishName) }
+                var gramsInput by remember(result) { mutableStateOf(result.estimatedTotalGrams.toString()) }
+                var kcalInput by remember(result) { mutableStateOf(result.totalCalories.toString()) }
+                var proteinInput by remember(result) { mutableStateOf(result.proteinGrams.toString()) }
+                var carbsInput by remember(result) { mutableStateOf(result.carbsGrams.toString()) }
+                var fatInput by remember(result) { mutableStateOf(result.fatGrams.toString()) }
+                var manualEditorExpanded by remember(result) { mutableStateOf(false) }
 
-                            if (result.confidenceNote.isNotBlank()) {
-                                Spacer(modifier = Modifier.height(8.dp))
+                fun applyGramsScale(newGramsText: String) {
+                    val cleaned = newGramsText.filter { it.isDigit() }
+                    gramsInput = cleaned
+                    val g = cleaned.toIntOrNull()
+                    if (g != null && g > 0) {
+                        val ratio = g.toDouble() / baseGrams.toDouble()
+                        kcalInput = (result.totalCalories * ratio).roundToInt().toString()
+                        proteinInput = (result.proteinGrams * ratio).roundToInt().toString()
+                        carbsInput = (result.carbsGrams * ratio).roundToInt().toString()
+                        fatInput = (result.fatGrams * ratio).roundToInt().toString()
+                    }
+                }
+
+                Surface(
+                    color = NightCardSurface,
+                    shape = RoundedCornerShape(18.dp),
+                    border = BorderStroke(0.85.dp, ArcReactorCyan.copy(alpha = 0.42f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        // Photo Header with Floating Confidence Pill & Nueva Foto Action
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(168.dp)
+                                .clip(RoundedCornerShape(13.dp))
+                                .background(ObsidianGlass)
+                                .border(0.85.dp, MinimalHairline, RoundedCornerShape(13.dp))
+                        ) {
+                            if (plateAiState.bitmap != null) {
+                                Image(
+                                    bitmap = plateAiState.bitmap.asImageBitmap(),
+                                    contentDescription = "Foto analizada",
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentScale = ContentScale.Crop
+                                )
+                            }
+                            val modelShort = if (result.usedLiveGeminiApi) {
+                                result.modelUsed.ifBlank { "gemini-vision" }
+                            } else {
+                                "OCR local"
+                            }
+                            val confPrefix = if (result.confidencePercent > 0) "${result.confidencePercent}% · " else ""
+                            Surface(
+                                color = Color(0xCC0A0C10),
+                                shape = RoundedCornerShape(50),
+                                border = BorderStroke(0.85.dp, DoomEmerald.copy(alpha = 0.42f)),
+                                modifier = Modifier
+                                    .align(Alignment.TopStart)
+                                    .padding(8.dp)
+                            ) {
                                 Text(
-                                    text = result.confidenceNote,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = TextMutedSlate
+                                    text = "$confPrefix$modelShort",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = JetBrainsMonoFontFamily,
+                                        fontSize = 10.sp
+                                    ),
+                                    color = DoomEmerald,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
                                 )
                             }
 
-                            Spacer(modifier = Modifier.height(12.dp))
+                            Surface(
+                                onClick = onResetAiState,
+                                color = Color(0xCC0A0C10),
+                                shape = RoundedCornerShape(50),
+                                border = BorderStroke(0.85.dp, MinimalHairline),
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(8.dp)
+                            ) {
+                                Text(
+                                    text = "Nueva foto",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = TextStarlight,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
 
-                            // Multiplicadores rápidos de porción + gramos exactos
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
-                                text = "Ajuste de porción (recalcula kcal y macros automáticamente):",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = TextStarlight
+                                text = dishNameInput.ifBlank { "Plato analizado" },
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                color = TextMoonlight
                             )
-                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = "Ración estimada: ${gramsInput.ifBlank { "0" }} g",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    fontSize = 10.5.sp
+                                ),
+                                color = TextMutedSlate
+                            )
+                        }
+
+                        if (result.visualDescription.isNotBlank()) {
+                            Surface(
+                                color = ObsidianGlass,
+                                shape = RoundedCornerShape(11.dp),
+                                border = BorderStroke(0.85.dp, MinimalHairline),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    Text(
+                                        text = "QUÉ VE LA IA",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontFamily = JetBrainsMonoFontFamily,
+                                            fontSize = 10.sp,
+                                            letterSpacing = 0.7.sp
+                                        ),
+                                        color = ArcReactorCyan
+                                    )
+                                    Text(
+                                        text = result.visualDescription,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = TextStarlight
+                                    )
+                                }
+                            }
+                        }
+
+                        if (result.itemizedFoods.isNotEmpty()) {
+                            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                result.itemizedFoods.forEach { item ->
+                                    Surface(
+                                        color = ObsidianGlass,
+                                        shape = RoundedCornerShape(10.dp),
+                                        border = BorderStroke(0.85.dp, MinimalHairline.copy(alpha = 0.7f)),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 10.dp, vertical = 7.dp),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = if (item.quantityLabel.isNotBlank()) {
+                                                    "${item.quantityLabel} · ${item.name}"
+                                                } else {
+                                                    item.name
+                                                },
+                                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+                                                color = TextMoonlight,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Text(
+                                                text = "${item.estimatedGrams} g · ${item.calories} kcal",
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontFamily = JetBrainsMonoFontFamily,
+                                                    fontSize = 10.sp
+                                                ),
+                                                color = TextMutedSlate
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        } else if (result.detectedIngredients.isNotEmpty()) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                result.detectedIngredients.forEach { item ->
+                                    Surface(
+                                        color = ObsidianGlass,
+                                        shape = RoundedCornerShape(8.dp),
+                                        border = BorderStroke(0.85.dp, MinimalHairline)
+                                    ) {
+                                        Text(
+                                            text = item,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = TextStarlight,
+                                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        MacroTelemetryStrip(
+                            kcal = kcalInput.toIntOrNull() ?: result.totalCalories,
+                            proteinG = proteinInput.toIntOrNull() ?: result.proteinGrams,
+                            carbsG = carbsInput.toIntOrNull() ?: result.carbsGrams,
+                            fatG = fatInput.toIntOrNull() ?: result.fatGrams
+                        )
+
+                        // Clean 1-row Portion Multiplier Pills
+                        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Text(
+                                text = "AJUSTAR RACIÓN",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    fontSize = 10.sp,
+                                    letterSpacing = 0.7.sp
+                                ),
+                                color = TextMutedSlate
+                            )
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .horizontalScroll(rememberScrollState()),
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                listOf(0.5 to "0.5×", 0.75 to "0.75×", 1.0 to "1×", 1.25 to "1.25×", 1.5 to "1.5×").forEach { (mult, label) ->
+                                listOf(
+                                    0.5 to "0.5×",
+                                    0.75 to "0.75×",
+                                    1.0 to "1×",
+                                    1.25 to "1.25×",
+                                    1.5 to "1.5×"
+                                ).forEach { (mult, label) ->
                                     val targetG = (baseGrams * mult).roundToInt().coerceAtLeast(1)
-                                    FilterChip(
+                                    HudSelectableChip(
+                                        label = label,
                                         selected = gramsInput == targetG.toString(),
-                                        onClick = { applyGramsScale(targetG.toString()) },
-                                        label = { Text(label) },
-                                        colors = FilterChipDefaults.filterChipColors(
-                                            selectedContainerColor = NocturnalAmber.copy(alpha = 0.22f),
-                                            selectedLabelColor = NocturnalAmber
-                                        )
-                                    )
-                                }
-                                listOf(50, 100, 150, 200, 300, 400).forEach { quickG ->
-                                    FilterChip(
-                                        selected = gramsInput == quickG.toString(),
-                                        onClick = { applyGramsScale(quickG.toString()) },
-                                        label = { Text("${quickG}g") },
-                                        colors = FilterChipDefaults.filterChipColors(
-                                            selectedContainerColor = SyncSuccessGreen.copy(alpha = 0.22f),
-                                            selectedLabelColor = SyncSuccessGreen
-                                        )
+                                        onClick = { applyGramsScale(targetG.toString()) }
                                     )
                                 }
                             }
+                        }
 
-                            Spacer(modifier = Modifier.height(8.dp))
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                OutlinedTextField(
-                                    value = gramsInput,
-                                    onValueChange = { applyGramsScale(it) },
-                                    label = { Text("Gramos") },
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                    singleLine = true,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                OutlinedTextField(
-                                    value = kcalInput,
-                                    onValueChange = { kcalInput = it.filter { ch -> ch.isDigit() } },
-                                    label = { Text("Kcal") },
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                    singleLine = true,
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-
-                            Spacer(modifier = Modifier.height(8.dp))
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                OutlinedTextField(
-                                    value = proteinInput,
-                                    onValueChange = { proteinInput = it.filter { ch -> ch.isDigit() } },
-                                    label = { Text("Prot (g)") },
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                    singleLine = true,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                OutlinedTextField(
-                                    value = carbsInput,
-                                    onValueChange = { carbsInput = it.filter { ch -> ch.isDigit() } },
-                                    label = { Text("Carbos (g)") },
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                    singleLine = true,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                OutlinedTextField(
-                                    value = fatInput,
-                                    onValueChange = { fatInput = it.filter { ch -> ch.isDigit() } },
-                                    label = { Text("Grasas (g)") },
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                    singleLine = true,
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-
-                            Spacer(modifier = Modifier.height(12.dp))
-
+                        // Collapsible Manual Macro Fine-Tuning Accordion
+                        Surface(
+                            onClick = { manualEditorExpanded = !manualEditorExpanded },
+                            shape = RoundedCornerShape(10.dp),
+                            color = ObsidianGlass,
+                            border = BorderStroke(0.85.dp, MinimalHairline),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                MealType.entries.forEach { meal ->
-                                    FilterChip(
-                                        selected = selectedMealType == meal,
-                                        onClick = { selectedMealType = meal },
-                                        label = { Text("${meal.iconEmoji} ${meal.labelEs}") },
-                                        colors = FilterChipDefaults.filterChipColors(
-                                            selectedContainerColor = NocturnalAmber.copy(alpha = 0.25f),
-                                            selectedLabelColor = NocturnalAmber
-                                        )
-                                    )
-                                }
-                            }
-
-                            Spacer(modifier = Modifier.height(14.dp))
-
-                            Button(
-                                onClick = {
-                                    val savedDescription = buildString {
-                                        if (result.visualDescription.isNotBlank()) {
-                                            append(result.visualDescription.trim())
-                                        }
-                                        val breakdown = if (result.itemizedFoods.isNotEmpty()) {
-                                            result.itemizedFoods.joinToString("; ") { item ->
-                                                val qty = if (item.quantityLabel.isNotBlank()) "${item.quantityLabel} " else ""
-                                                "$qty${item.name} (~${item.estimatedGrams}g, ${item.calories} kcal)"
-                                            }
-                                        } else {
-                                            result.detectedIngredients.joinToString(", ")
-                                        }
-                                        if (breakdown.isNotBlank()) {
-                                            if (isNotEmpty()) append(" · ")
-                                            append(breakdown)
-                                        }
-                                    }
-                                    onLogAnalyzedPlate(
-                                        selectedMealType,
-                                        dishNameInput.ifBlank { "Plato IA" },
-                                        gramsInput.toIntOrNull() ?: result.estimatedTotalGrams,
-                                        kcalInput.toIntOrNull() ?: result.totalCalories,
-                                        proteinInput.toIntOrNull() ?: result.proteinGrams,
-                                        carbsInput.toIntOrNull() ?: result.carbsGrams,
-                                        fatInput.toIntOrNull() ?: result.fatGrams,
-                                        savedDescription
-                                    )
-                                },
-                                shape = RoundedCornerShape(14.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = SyncSuccessGreen,
-                                    contentColor = Color(0xFF061610)
-                                ),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(50.dp)
-                                    .testTag("confirm_log_ai_plate")
-                            ) {
-                                Icon(Icons.Default.CheckCircle, contentDescription = null)
-                                Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    text = "Guardar Plato en ${selectedMealType.labelEs}",
-                                    fontWeight = FontWeight.Bold
+                                    text = "Ajustar macros manualmente",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    color = TextStarlight
+                                )
+                                Icon(
+                                    imageVector = if (manualEditorExpanded) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
+                                    contentDescription = null,
+                                    tint = TextMutedSlate,
+                                    modifier = Modifier.size(18.dp)
                                 )
                             }
+                        }
+
+                        AnimatedVisibility(visible = manualEditorExpanded) {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedTextField(
+                                    value = dishNameInput,
+                                    onValueChange = { dishNameInput = it },
+                                    label = { Text("Plato / Alimento") },
+                                    singleLine = true,
+                                    colors = hudTextFieldColors(),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    OutlinedTextField(
+                                        value = gramsInput,
+                                        onValueChange = { applyGramsScale(it) },
+                                        label = { Text("Gramos") },
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                        singleLine = true,
+                                        colors = hudTextFieldColors(),
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    OutlinedTextField(
+                                        value = kcalInput,
+                                        onValueChange = { kcalInput = it.filter { ch -> ch.isDigit() } },
+                                        label = { Text("Kcal") },
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                        singleLine = true,
+                                        colors = hudTextFieldColors(),
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    OutlinedTextField(
+                                        value = proteinInput,
+                                        onValueChange = { proteinInput = it.filter { ch -> ch.isDigit() } },
+                                        label = { Text("Prot (g)") },
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                        singleLine = true,
+                                        colors = hudTextFieldColors(),
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    OutlinedTextField(
+                                        value = carbsInput,
+                                        onValueChange = { carbsInput = it.filter { ch -> ch.isDigit() } },
+                                        label = { Text("Carbos (g)") },
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                        singleLine = true,
+                                        colors = hudTextFieldColors(),
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    OutlinedTextField(
+                                        value = fatInput,
+                                        onValueChange = { fatInput = it.filter { ch -> ch.isDigit() } },
+                                        label = { Text("Grasa (g)") },
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                        singleLine = true,
+                                        colors = hudTextFieldColors(),
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                            }
+                        }
+
+                        MealTypeSelectorRow(
+                            selectedMeal = selectedMealType,
+                            onSelect = { selectedMealType = it }
+                        )
+
+                        Button(
+                            onClick = {
+                                val savedDescription = buildString {
+                                    if (result.visualDescription.isNotBlank()) {
+                                        append(result.visualDescription.trim())
+                                    }
+                                    val breakdown = if (result.itemizedFoods.isNotEmpty()) {
+                                        result.itemizedFoods.joinToString("; ") { item ->
+                                            val qty = if (item.quantityLabel.isNotBlank()) "${item.quantityLabel} " else ""
+                                            "$qty${item.name} (~${item.estimatedGrams}g, ${item.calories} kcal)"
+                                        }
+                                    } else {
+                                        result.detectedIngredients.joinToString(", ")
+                                    }
+                                    if (breakdown.isNotBlank()) {
+                                        if (isNotEmpty()) append(" · ")
+                                        append(breakdown)
+                                    }
+                                }
+                                onLogAnalyzedPlate(
+                                    selectedMealType,
+                                    dishNameInput.ifBlank { "Plato IA" },
+                                    gramsInput.toIntOrNull() ?: result.estimatedTotalGrams,
+                                    kcalInput.toIntOrNull() ?: result.totalCalories,
+                                    proteinInput.toIntOrNull() ?: result.proteinGrams,
+                                    carbsInput.toIntOrNull() ?: result.carbsGrams,
+                                    fatInput.toIntOrNull() ?: result.fatGrams,
+                                    savedDescription
+                                )
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = ArcReactorCyan,
+                                contentColor = NightBgDeep
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(46.dp)
+                                .testTag("confirm_log_ai_plate")
+                        ) {
+                            Text(
+                                text = "Guardar en ${selectedMealType.labelEs} · ${kcalInput.ifBlank { "0" }} kcal",
+                                fontWeight = FontWeight.Bold
+                            )
                         }
                     }
                 }
@@ -2875,56 +3254,165 @@ private fun NutritionGoalsAndHistoryContent(
         )
     }
 
-    val activeSurplusDelta = previewProfile.dailyCalorieGoal - maintenanceTdee
+    val activeDelta = previewProfile.dailyCalorieGoal - maintenanceTdee
+    val (pPct, cPct, fPct) = NutritionDomainHelper.computeMacroCalorieSplitPercent(
+        proteinG = previewProfile.proteinGoalG,
+        carbsG = previewProfile.carbsGoalG,
+        fatG = previewProfile.fatGoalG
+    )
 
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
             .navigationBarsPadding(),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(11.dp)
     ) {
+        // Hero Target & Proportional Stacked Macro Bar
         item {
             Surface(
                 color = NightCardSurface,
-                shape = RoundedCornerShape(22.dp),
-                border = BorderStroke(1.dp, MinimalHairline),
+                shape = RoundedCornerShape(18.dp),
+                border = BorderStroke(0.85.dp, MinimalHairline),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Column(modifier = Modifier.padding(18.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Default.Calculate,
-                            contentDescription = null,
-                            tint = NocturnalAmber
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
+                Column(
+                    modifier = Modifier.padding(15.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.Top
+                    ) {
                         Column {
                             Text(
-                                text = "Metas y Superávit Calórico (Mifflin-St Jeor)",
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                color = TextMoonlight
+                                text = "OBJETIVO DIARIO",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    fontSize = 10.sp,
+                                    letterSpacing = 0.8.sp
+                                ),
+                                color = TextMutedSlate
                             )
                             Text(
-                                text = "Calcula tu gasto de mantenimiento + superávit o fija tus calorías estipuladas",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = TextMutedSlate
+                                text = "${formatEsThousands(previewProfile.dailyCalorieGoal)} kcal",
+                                style = MaterialTheme.typography.headlineSmall.copy(
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                color = TextMoonlight
+                            )
+                        }
+                        Surface(
+                            color = ArcReactorCyan.copy(alpha = 0.12f),
+                            shape = RoundedCornerShape(50),
+                            border = BorderStroke(0.85.dp, ArcReactorCyan.copy(alpha = 0.38f))
+                        ) {
+                            Text(
+                                text = selectedGoal.shortBadgeEs,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                ),
+                                color = ArcReactorCyan,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                             )
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(14.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(10.dp)
+                            .clip(CircleShape)
+                            .background(ObsidianGlass),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxHeight()
+                                .weight(pPct.coerceAtLeast(1).toFloat())
+                                .background(DoomEmerald)
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxHeight()
+                                .weight(cPct.coerceAtLeast(1).toFloat())
+                                .background(ArcReactorCyan)
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxHeight()
+                                .weight(fPct.coerceAtLeast(1).toFloat())
+                                .background(StarkGold)
+                        )
+                    }
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
+                        Text(
+                            text = "$pPct% P · ${previewProfile.proteinGoalG}g",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontSize = 10.sp
+                            ),
+                            color = DoomEmerald
+                        )
+                        Text(
+                            text = "$cPct% C · ${previewProfile.carbsGoalG}g",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontSize = 10.sp
+                            ),
+                            color = ArcReactorCyan
+                        )
+                        Text(
+                            text = "$fPct% G · ${previewProfile.fatGoalG}g",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontSize = 10.sp
+                            ),
+                            color = StarkGold
+                        )
+                    }
+
+                    val deltaLabel = if (activeDelta >= 0) "+$activeDelta kcal" else "$activeDelta kcal"
+                    Text(
+                        text = "TDEE $maintenanceTdee kcal · Ajuste $deltaLabel · Agua ${previewProfile.waterGoalMl} ml",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontSize = 10.sp
+                        ),
+                        color = TextMutedSlate
+                    )
+                }
+            }
+        }
+
+        // Biometrics & Phase Form Card
+        item {
+            Surface(
+                color = NightCardSurface,
+                shape = RoundedCornerShape(18.dp),
+                border = BorderStroke(0.85.dp, MinimalHairline),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(15.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         OutlinedTextField(
                             value = weightText,
                             onValueChange = { weightText = it },
                             label = { Text("Peso actual (kg)") },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             singleLine = true,
+                            colors = hudTextFieldColors(),
                             modifier = Modifier.weight(1f)
                         )
                         OutlinedTextField(
@@ -2933,22 +3421,19 @@ private fun NutritionGoalsAndHistoryContent(
                             label = { Text("Peso meta (kg)") },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             singleLine = true,
+                            colors = hudTextFieldColors(),
                             modifier = Modifier.weight(1f)
                         )
                     }
 
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         OutlinedTextField(
                             value = heightText,
                             onValueChange = { heightText = it.filter { ch -> ch.isDigit() } },
                             label = { Text("Altura (cm)") },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             singleLine = true,
+                            colors = hudTextFieldColors(),
                             modifier = Modifier.weight(1f)
                         )
                         OutlinedTextField(
@@ -2957,150 +3442,89 @@ private fun NutritionGoalsAndHistoryContent(
                             label = { Text("Edad (años)") },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             singleLine = true,
+                            colors = hudTextFieldColors(),
                             modifier = Modifier.weight(1f)
                         )
                     }
 
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    Text(
-                        text = "Nivel de actividad:",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = TextStarlight
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        NutritionActivityLevel.entries.forEach { level ->
-                            FilterChip(
-                                selected = selectedActivity == level,
-                                onClick = {
-                                    selectedActivity = level
-                                    val newTdee = NutritionDomainHelper.estimateMaintenanceTdee(
-                                        weightKg = currentWeightVal,
-                                        heightCm = currentHeightVal,
-                                        ageYears = currentAgeVal,
-                                        activity = level
-                                    )
-                                    customKcalText = (newTdee + selectedGoal.calorieDelta).toString()
-                                },
-                                label = { Text(level.labelEs) },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = SyncSuccessGreen.copy(alpha = 0.22f),
-                                    selectedLabelColor = SyncSuccessGreen
+                    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Text(
+                            text = "NIVEL DE ACTIVIDAD",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontSize = 10.sp
+                            ),
+                            color = TextMutedSlate
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            NutritionActivityLevel.entries.forEach { level ->
+                                HudSelectableChip(
+                                    label = level.labelEs,
+                                    selected = selectedActivity == level,
+                                    onClick = {
+                                        selectedActivity = level
+                                        val newTdee = NutritionDomainHelper.estimateMaintenanceTdee(
+                                            weightKg = currentWeightVal,
+                                            heightCm = currentHeightVal,
+                                            ageYears = currentAgeVal,
+                                            activity = level
+                                        )
+                                        customKcalText = (newTdee + selectedGoal.calorieDelta).toString()
+                                    }
                                 )
-                            )
+                            }
                         }
-                    }
-                    Text(
-                        text = selectedActivity.descriptionEs,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = TextMutedSlate
-                    )
-
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    Text(
-                        text = "Fase / Objetivo (Superávit, Mantenimiento o Definición):",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = TextStarlight
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        NutritionGoalType.entries.forEach { goal ->
-                            FilterChip(
-                                selected = selectedGoal == goal,
-                                onClick = {
-                                    selectedGoal = goal
-                                    customKcalText = (maintenanceTdee + goal.calorieDelta).toString()
-                                },
-                                label = { Text(goal.labelEs) },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = NocturnalAmber.copy(alpha = 0.25f),
-                                    selectedLabelColor = NocturnalAmber
-                                )
-                            )
-                        }
+                        Text(
+                            text = selectedActivity.descriptionEs,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TextMutedSlate
+                        )
                     }
 
-                    Spacer(modifier = Modifier.height(12.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Text(
+                            text = "FASE NUTRICIONAL",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontSize = 10.sp
+                            ),
+                            color = TextMutedSlate
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            NutritionGoalType.entries.forEach { goal ->
+                                HudSelectableChip(
+                                    label = goal.shortBadgeEs,
+                                    selected = selectedGoal == goal,
+                                    onClick = {
+                                        selectedGoal = goal
+                                        customKcalText = (maintenanceTdee + goal.calorieDelta).toString()
+                                    }
+                                )
+                            }
+                        }
+                    }
 
                     OutlinedTextField(
                         value = customKcalText,
                         onValueChange = { customKcalText = it.filter { ch -> ch.isDigit() } },
-                        label = { Text("Calorías diarias estipuladas (ej: 3150 kcal en Superávit)") },
+                        label = { Text("Calorías diarias objetivo (kcal)") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
+                        colors = hudTextFieldColors(),
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("custom_calorie_goal_input")
                     )
-
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    // Resumen de Mantenimiento vs Superávit
-                    Surface(
-                        color = NightBgDeep,
-                        shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.dp, MinimalHairline),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column {
-                                Text(
-                                    text = "Mantenimiento (TDEE): $maintenanceTdee kcal",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = TextMutedSlate
-                                )
-                                Text(
-                                    text = if (activeSurplusDelta >= 0) {
-                                        "Superávit aplicado: +$activeSurplusDelta kcal/día (Volumen)"
-                                    } else {
-                                        "Déficit aplicado: $activeSurplusDelta kcal/día (Definición)"
-                                    },
-                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = if (activeSurplusDelta >= 0) NocturnalAmber else SyncSuccessGreen
-                                )
-                            }
-                            Text(
-                                text = "${previewProfile.dailyCalorieGoal} kcal",
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                color = SyncSuccessGreen
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(NightBgDeep)
-                            .border(1.dp, MinimalHairline, RoundedCornerShape(14.dp))
-                            .padding(14.dp),
-                        horizontalArrangement = Arrangement.SpaceEvenly
-                    ) {
-                        MacroStatPill("META KCAL", "${previewProfile.dailyCalorieGoal}", NocturnalAmber)
-                        MacroStatPill("PROTEÍNA", "${previewProfile.proteinGoalG}g", SyncSuccessGreen)
-                        MacroStatPill("CARBOS", "${previewProfile.carbsGoalG}g", MoonlightCyan)
-                        MacroStatPill("GRASAS", "${previewProfile.fatGoalG}g", EnfoqueCoralSoft)
-                    }
-
-                    Spacer(modifier = Modifier.height(14.dp))
 
                     Button(
                         onClick = {
@@ -3114,82 +3538,186 @@ private fun NutritionGoalsAndHistoryContent(
                                 customKcalText.trim().toIntOrNull()?.takeIf { it in 1200..6500 }
                             )
                         },
-                        shape = RoundedCornerShape(14.dp),
+                        shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = NocturnalAmber,
-                            contentColor = Color(0xFF1A1205)
+                            containerColor = ArcReactorCyan,
+                            contentColor = NightBgDeep
                         ),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(50.dp)
+                            .height(46.dp)
                             .testTag("save_nutrition_goals_btn")
                     ) {
-                        Icon(Icons.Default.CheckCircle, contentDescription = null)
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("Guardar Objetivos en Nexus", fontWeight = FontWeight.Bold)
+                        Text("Guardar objetivos en Nexus", fontWeight = FontWeight.Bold)
                     }
                 }
             }
         }
 
+        // 7-Day Minimalist Hydration & Weight Visual Card
         item {
+            val chartMetrics = remember(recentMetrics) { recentMetrics.take(7).reversed() }
+            val loggedWeights = chartMetrics.mapNotNull { it.loggedWeightKg }
+
             Surface(
                 color = NightCardSurface,
-                shape = RoundedCornerShape(22.dp),
-                border = BorderStroke(1.dp, MinimalHairline),
+                shape = RoundedCornerShape(18.dp),
+                border = BorderStroke(0.85.dp, MinimalHairline),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Column(modifier = Modifier.padding(18.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Default.Timeline,
-                            contentDescription = null,
-                            tint = SyncSuccessGreen
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
+                Column(
+                    modifier = Modifier.padding(15.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         Text(
-                            text = "Historial de Hidratación y Peso Diario",
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                            color = TextMoonlight
+                            text = "TENDENCIA 7 DÍAS · AGUA & PESO",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontSize = 10.sp,
+                                letterSpacing = 0.7.sp
+                            ),
+                            color = TextMutedSlate
                         )
+                        if (loggedWeights.size >= 2) {
+                            val diff = loggedWeights.last() - loggedWeights.first()
+                            val sign = if (diff >= 0.0) "+" else ""
+                            Text(
+                                text = "$sign${String.format(Locale.US, "%.1f", diff).replace('.', ',')} kg",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                color = if (diff <= 0.05) DoomEmerald else StarkGold
+                            )
+                        }
                     }
-                    Spacer(modifier = Modifier.height(10.dp))
-                    if (recentMetrics.isEmpty()) {
+
+                    if (chartMetrics.isEmpty()) {
                         Text(
-                            text = "Registra agua o peso en la pestaña Diario para ver tu evolución.",
+                            text = "Registra agua o peso en Diario para ver tu evolución semanal.",
                             style = MaterialTheme.typography.bodySmall,
                             color = TextMutedSlate
                         )
                     } else {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            recentMetrics.forEach { metric ->
+                        val maxWater = maxOf(
+                            profile.waterGoalMl.coerceAtLeast(1500),
+                            chartMetrics.maxOfOrNull { it.waterMl } ?: 2500
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(86.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.Bottom
+                        ) {
+                            chartMetrics.forEachIndexed { idx, metric ->
+                                val barFrac = (metric.waterMl.toFloat() / maxWater.toFloat()).coerceIn(0.08f, 1f)
+                                val isLatest = idx == chartMetrics.lastIndex
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxHeight(),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.Bottom
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .width(18.dp)
+                                            .height((62f * barFrac).dp)
+                                            .clip(RoundedCornerShape(topStart = 5.dp, topEnd = 5.dp, bottomStart = 2.dp, bottomEnd = 2.dp))
+                                            .background(
+                                                if (isLatest) DoomEmerald else ArcReactorCyan.copy(alpha = 0.75f)
+                                            )
+                                    )
+                                    Spacer(modifier = Modifier.height(5.dp))
+                                    Text(
+                                        text = DateTimeHelper.formatShortDayMonthEs(metric.dateIso),
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontFamily = JetBrainsMonoFontFamily,
+                                            fontSize = 8.5.sp
+                                        ),
+                                        color = if (isLatest) TextMoonlight else TextMutedSlate,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+
+                        if (loggedWeights.isNotEmpty()) {
+                            Surface(
+                                color = ObsidianGlass,
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(0.85.dp, MinimalHairline),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(NightBgDeep)
-                                        .border(1.dp, MinimalHairline, RoundedCornerShape(12.dp))
-                                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                                        .padding(horizontal = 12.dp, vertical = 8.dp),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
-                                        text = metric.dateIso,
-                                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                        text = "Peso en ventana",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = TextStarlight
+                                    )
+                                    val summary = if (loggedWeights.size >= 2) {
+                                        "${formatKgEs(loggedWeights.first())} → ${formatKgEs(loggedWeights.last())} kg"
+                                    } else {
+                                        "${formatKgEs(loggedWeights.first())} kg"
+                                    }
+                                    Text(
+                                        text = summary,
+                                        style = MaterialTheme.typography.labelMedium.copy(
+                                            fontFamily = JetBrainsMonoFontFamily,
+                                            fontWeight = FontWeight.Bold
+                                        ),
                                         color = TextMoonlight
                                     )
-                                    Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                                }
+                            }
+                        }
+
+                        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            recentMetrics.take(7).forEach { metric ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(ObsidianGlass)
+                                        .border(0.85.dp, MinimalHairline.copy(alpha = 0.7f), RoundedCornerShape(10.dp))
+                                        .padding(horizontal = 11.dp, vertical = 7.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = DateTimeHelper.formatFullDayShortEs(metric.dateIso),
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+                                        color = TextMoonlight
+                                    )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                         if (metric.loggedWeightKg != null) {
                                             Text(
-                                                text = "${String.format(Locale.US, "%.1f", metric.loggedWeightKg).replace('.', ',')} kg",
-                                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
-                                                color = SyncSuccessGreen
+                                                text = "${formatKgEs(metric.loggedWeightKg)} kg",
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontFamily = JetBrainsMonoFontFamily,
+                                                    fontWeight = FontWeight.Bold
+                                                ),
+                                                color = DoomEmerald
                                             )
                                         }
                                         Text(
-                                            text = "${metric.waterMl} ml agua",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MoonlightCyan
+                                            text = "${metric.waterMl} ml",
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontFamily = JetBrainsMonoFontFamily
+                                            ),
+                                            color = ArcReactorCyan
                                         )
                                     }
                                 }
@@ -3201,6 +3729,143 @@ private fun NutritionGoalsAndHistoryContent(
         }
     }
 }
+
+@Composable
+private fun HudCornerReticles(
+    color: Color,
+    strokeDp: Dp = 1.75.dp,
+    legDp: Dp = 18.dp,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier) {
+        val strokePx = strokeDp.toPx()
+        val leg = legDp.toPx()
+        val w = size.width
+        val h = size.height
+        val path = Path().apply {
+            moveTo(0f, leg); lineTo(0f, 0f); lineTo(leg, 0f)
+            moveTo(w - leg, 0f); lineTo(w, 0f); lineTo(w, leg)
+            moveTo(0f, h - leg); lineTo(0f, h); lineTo(leg, h)
+            moveTo(w - leg, h); lineTo(w, h); lineTo(w, h - leg)
+        }
+        drawPath(
+            path = path,
+            color = color,
+            style = Stroke(width = strokePx, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        )
+    }
+}
+
+@Composable
+private fun ViewfinderCircleIconButton(
+    icon: ImageVector,
+    contentDescription: String,
+    active: Boolean,
+    activeColor: Color,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        shape = CircleShape,
+        color = if (active) activeColor.copy(alpha = 0.18f) else Color(0xCC0A0C10),
+        border = BorderStroke(0.85.dp, if (active) activeColor else MinimalHairline),
+        modifier = Modifier.size(32.dp)
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                tint = if (active) activeColor else TextStarlight,
+                modifier = Modifier.size(16.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun MacroTelemetryStrip(
+    kcal: Int,
+    proteinG: Int,
+    carbsG: Int,
+    fatG: Int
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(ObsidianGlass)
+            .border(0.85.dp, MinimalHairline, RoundedCornerShape(12.dp))
+            .padding(vertical = 10.dp),
+        horizontalArrangement = Arrangement.SpaceEvenly
+    ) {
+        MacroStatPill("KCAL", "$kcal", TextMoonlight)
+        MacroStatPill("PROT", "${proteinG}g", DoomEmerald)
+        MacroStatPill("CARBOS", "${carbsG}g", ArcReactorCyan)
+        MacroStatPill("GRASAS", "${fatG}g", StarkGold)
+    }
+}
+
+@Composable
+private fun HudSelectableChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(50),
+        color = if (selected) ArcReactorCyan.copy(alpha = 0.16f) else ObsidianGlass,
+        border = BorderStroke(
+            0.85.dp,
+            if (selected) ArcReactorCyan.copy(alpha = 0.55f) else MinimalHairline
+        )
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontFamily = JetBrainsMonoFontFamily,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+            ),
+            color = if (selected) ArcReactorCyan else TextStarlight,
+            maxLines = 1,
+            modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp)
+        )
+    }
+}
+
+@Composable
+private fun MealTypeSelectorRow(
+    selectedMeal: MealType,
+    onSelect: (MealType) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(7.dp)
+    ) {
+        MealType.entries.forEach { meal ->
+            HudSelectableChip(
+                label = meal.labelEs,
+                selected = selectedMeal == meal,
+                onClick = { onSelect(meal) }
+            )
+        }
+    }
+}
+
+@Composable
+private fun hudTextFieldColors() = OutlinedTextFieldDefaults.colors(
+    focusedBorderColor = ArcReactorCyan,
+    unfocusedBorderColor = MinimalHairline,
+    focusedTextColor = TextMoonlight,
+    unfocusedTextColor = TextMoonlight,
+    focusedLabelColor = ArcReactorCyan,
+    unfocusedLabelColor = TextMutedSlate,
+    cursorColor = ArcReactorCyan,
+    focusedContainerColor = ObsidianGlass,
+    unfocusedContainerColor = ObsidianGlass
+)
 
 @Composable
 fun NutriScoreBadge(grade: String) {
@@ -3218,7 +3883,7 @@ fun NutriScoreBadge(grade: String) {
     ) {
         Text(
             text = "Nutri-Score ${grade.uppercase(Locale.ROOT)}",
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, fontWeight = FontWeight.Bold),
             color = textColor,
             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
         )
@@ -3230,15 +3895,203 @@ private fun MacroStatPill(label: String, value: String, color: Color) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Text(
             text = value,
-            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+            style = MaterialTheme.typography.titleSmall.copy(
+                fontFamily = JetBrainsMonoFontFamily,
+                fontWeight = FontWeight.Bold
+            ),
             color = color
         )
         Text(
             text = label,
-            style = MaterialTheme.typography.labelSmall,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontFamily = JetBrainsMonoFontFamily,
+                fontSize = 9.5.sp
+            ),
             color = TextMutedSlate
         )
     }
+}
+
+@Composable
+private fun EditMealLogDialog(
+    entry: NutritionMealLogEntity,
+    onDismiss: () -> Unit,
+    onSave: (NutritionMealLogEntity) -> Unit,
+    onDuplicate: (MealType) -> Unit,
+    onDelete: () -> Unit
+) {
+    var selectedMeal by remember(entry.id) { mutableStateOf(MealType.fromName(entry.mealType)) }
+    var foodName by remember(entry.id) { mutableStateOf(entry.foodName) }
+    var grams by remember(entry.id) { mutableStateOf(entry.servingGrams.toString()) }
+    var calories by remember(entry.id) { mutableStateOf(entry.calories.toString()) }
+    var protein by remember(entry.id) { mutableStateOf(entry.proteinG.toString()) }
+    var carbs by remember(entry.id) { mutableStateOf(entry.carbsG.toString()) }
+    var fat by remember(entry.id) { mutableStateOf(entry.fatG.toString()) }
+
+    fun applyAutoRescale(rawGramsText: String) {
+        val cleaned = rawGramsText.filter { it.isDigit() }.take(4)
+        grams = cleaned
+        val newG = cleaned.toIntOrNull() ?: return
+        val scaled = NutritionDomainHelper.rescaleMealLogForGrams(entry, newG)
+        calories = scaled.calories.toString()
+        protein = scaled.proteinG.toString()
+        carbs = scaled.carbsG.toString()
+        fat = scaled.fatG.toString()
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = NightCardSurface,
+        titleContentColor = TextMoonlight,
+        textContentColor = TextStarlight,
+        title = {
+            Text(
+                text = "Editar alimento",
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                MealTypeSelectorRow(
+                    selectedMeal = selectedMeal,
+                    onSelect = { selectedMeal = it }
+                )
+                OutlinedTextField(
+                    value = foodName,
+                    onValueChange = { foodName = it },
+                    label = { Text("Alimento") },
+                    singleLine = true,
+                    colors = hudTextFieldColors(),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf(0.5 to "0.5×", 1.0 to "1×", 1.5 to "1.5×", 2.0 to "2×").forEach { (mult, label) ->
+                        val targetG = (entry.servingGrams * mult).roundToInt().coerceAtLeast(1)
+                        HudSelectableChip(
+                            label = label,
+                            selected = grams == targetG.toString(),
+                            onClick = { applyAutoRescale(targetG.toString()) }
+                        )
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = grams,
+                        onValueChange = { applyAutoRescale(it) },
+                        label = { Text("Gramos") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        colors = hudTextFieldColors(),
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = calories,
+                        onValueChange = { calories = it.filter { ch -> ch.isDigit() } },
+                        label = { Text("Kcal") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        colors = hudTextFieldColors(),
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = protein,
+                        onValueChange = { protein = it.filter { ch -> ch.isDigit() } },
+                        label = { Text("Prot (g)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        colors = hudTextFieldColors(),
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = carbs,
+                        onValueChange = { carbs = it.filter { ch -> ch.isDigit() } },
+                        label = { Text("Carbos (g)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        colors = hudTextFieldColors(),
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = fat,
+                        onValueChange = { fat = it.filter { ch -> ch.isDigit() } },
+                        label = { Text("Grasa (g)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        colors = hudTextFieldColors(),
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = { onDuplicate(selectedMeal) },
+                        border = BorderStroke(0.85.dp, MinimalHairline),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.ContentCopy,
+                            contentDescription = null,
+                            tint = ArcReactorCyan,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text("Duplicar", style = MaterialTheme.typography.labelSmall, color = TextStarlight)
+                    }
+                    OutlinedButton(
+                        onClick = onDelete,
+                        border = BorderStroke(0.85.dp, StarkCrimson.copy(alpha = 0.45f)),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.DeleteOutline,
+                            contentDescription = null,
+                            tint = StarkCrimson,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text("Eliminar", style = MaterialTheme.typography.labelSmall, color = StarkCrimson)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    onSave(
+                        entry.copy(
+                            mealType = selectedMeal.name,
+                            foodName = foodName.ifBlank { entry.foodName },
+                            servingGrams = grams.toIntOrNull() ?: entry.servingGrams,
+                            calories = calories.toIntOrNull() ?: entry.calories,
+                            proteinG = protein.toIntOrNull() ?: entry.proteinG,
+                            carbsG = carbs.toIntOrNull() ?: entry.carbsG,
+                            fatG = fat.toIntOrNull() ?: entry.fatG
+                        )
+                    )
+                },
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = ArcReactorCyan,
+                    contentColor = NightBgDeep
+                )
+            ) {
+                Text("Guardar", fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancelar", color = TextStarlight)
+            }
+        }
+    )
 }
 
 @Composable
@@ -3260,26 +4113,19 @@ private fun ManualFoodEntryDialog(
         containerColor = NightCardSurface,
         titleContentColor = TextMoonlight,
         textContentColor = TextStarlight,
-        title = { Text("Añadir Alimento Manual", fontWeight = FontWeight.Bold) },
+        title = { Text("Añadir alimento manual", fontWeight = FontWeight.Bold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    MealType.entries.forEach { meal ->
-                        FilterChip(
-                            selected = selectedMeal == meal,
-                            onClick = { selectedMeal = meal },
-                            label = { Text(meal.labelEs) }
-                        )
-                    }
-                }
+                MealTypeSelectorRow(
+                    selectedMeal = selectedMeal,
+                    onSelect = { selectedMeal = it }
+                )
                 OutlinedTextField(
                     value = foodName,
                     onValueChange = { foodName = it },
                     label = { Text("Alimento (ej: Tortilla francesa)") },
                     singleLine = true,
+                    colors = hudTextFieldColors(),
                     modifier = Modifier.fillMaxWidth()
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -3289,6 +4135,7 @@ private fun ManualFoodEntryDialog(
                         label = { Text("Gramos") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
+                        colors = hudTextFieldColors(),
                         modifier = Modifier.weight(1f)
                     )
                     OutlinedTextField(
@@ -3297,6 +4144,7 @@ private fun ManualFoodEntryDialog(
                         label = { Text("Kcal") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
+                        colors = hudTextFieldColors(),
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -3307,6 +4155,7 @@ private fun ManualFoodEntryDialog(
                         label = { Text("Prot (g)") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
+                        colors = hudTextFieldColors(),
                         modifier = Modifier.weight(1f)
                     )
                     OutlinedTextField(
@@ -3315,6 +4164,7 @@ private fun ManualFoodEntryDialog(
                         label = { Text("Carbos (g)") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
+                        colors = hudTextFieldColors(),
                         modifier = Modifier.weight(1f)
                     )
                     OutlinedTextField(
@@ -3323,6 +4173,7 @@ private fun ManualFoodEntryDialog(
                         label = { Text("Grasa (g)") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
+                        colors = hudTextFieldColors(),
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -3342,8 +4193,8 @@ private fun ManualFoodEntryDialog(
                     )
                 },
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = SyncSuccessGreen,
-                    contentColor = Color(0xFF061610)
+                    containerColor = ArcReactorCyan,
+                    contentColor = NightBgDeep
                 )
             ) {
                 Text("Guardar", fontWeight = FontWeight.Bold)
@@ -3371,7 +4222,7 @@ private fun WeightUpdateDialog(
         containerColor = NightCardSurface,
         titleContentColor = TextMoonlight,
         textContentColor = TextStarlight,
-        title = { Text("Registrar Peso del Día", fontWeight = FontWeight.Bold) },
+        title = { Text("Registrar peso del día", fontWeight = FontWeight.Bold) },
         text = {
             OutlinedTextField(
                 value = weightInput,
@@ -3379,6 +4230,7 @@ private fun WeightUpdateDialog(
                 label = { Text("Peso corporal (kg)") },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 singleLine = true,
+                colors = hudTextFieldColors(),
                 modifier = Modifier.fillMaxWidth()
             )
         },
@@ -3391,8 +4243,8 @@ private fun WeightUpdateDialog(
                     }
                 },
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = SyncSuccessGreen,
-                    contentColor = Color(0xFF061610)
+                    containerColor = ArcReactorCyan,
+                    contentColor = NightBgDeep
                 )
             ) {
                 Text("Actualizar", fontWeight = FontWeight.Bold)
@@ -3426,7 +4278,7 @@ private fun GeminiApiKeyDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = "Introduce tu API Key de Google AI Studio (aistudio.google.com). Nexus usa Gemini 3.5 Flash-Lite / 4 Hydrogen y detecta automáticamente los modelos activos en tu clave. Se guarda solo en tu dispositivo.",
+                    text = "Introduce tu API Key de Google AI Studio (aistudio.google.com). Nexus usa Gemini 3.5 Flash-Lite / 4 Hydrogen y detecta automáticamente los modelos activos en tu clave. Se guarda cifrada solo en tu dispositivo.",
                     style = MaterialTheme.typography.bodySmall,
                     color = TextMutedSlate
                 )
@@ -3436,42 +4288,37 @@ private fun GeminiApiKeyDialog(
                     label = { Text("Gemini API Key (AIza...)") },
                     singleLine = true,
                     visualTransformation = PasswordVisualTransformation(),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = NocturnalAmber,
-                        unfocusedBorderColor = MinimalHairline,
-                        focusedTextColor = TextMoonlight,
-                        unfocusedTextColor = TextMoonlight
-                    ),
+                    colors = hudTextFieldColors(),
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedButton(
                     onClick = { onTestKey(keyInput) },
                     enabled = !isTesting && keyInput.isNotBlank(),
-                    border = BorderStroke(1.dp, NocturnalAmber.copy(alpha = 0.55f)),
+                    border = BorderStroke(0.85.dp, ArcReactorCyan.copy(alpha = 0.55f)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     if (isTesting) {
                         CircularProgressIndicator(
                             modifier = Modifier.size(16.dp),
                             strokeWidth = 2.dp,
-                            color = NocturnalAmber
+                            color = ArcReactorCyan
                         )
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Probando conexión...", color = NocturnalAmber)
+                        Text("Probando conexión…", color = ArcReactorCyan)
                     } else {
-                        Text("Probar conexión con Gemini", color = NocturnalAmber, fontWeight = FontWeight.SemiBold)
+                        Text("Probar conexión con Gemini", color = ArcReactorCyan, fontWeight = FontWeight.SemiBold)
                     }
                 }
                 if (!testMessage.isNullOrBlank()) {
                     val bannerColor = when (testSuccess) {
-                        true -> SyncSuccessGreen
-                        false -> ConflictWarningRed
-                        null -> NocturnalAmber
+                        true -> DoomEmerald
+                        false -> StarkCrimson
+                        null -> ArcReactorCyan
                     }
                     Surface(
                         color = bannerColor.copy(alpha = 0.14f),
                         shape = RoundedCornerShape(10.dp),
-                        border = BorderStroke(1.dp, bannerColor.copy(alpha = 0.45f)),
+                        border = BorderStroke(0.85.dp, bannerColor.copy(alpha = 0.45f)),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
@@ -3488,8 +4335,8 @@ private fun GeminiApiKeyDialog(
             Button(
                 onClick = { onSave(keyInput) },
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = NocturnalAmber,
-                    contentColor = Color(0xFF1A1205)
+                    containerColor = ArcReactorCyan,
+                    contentColor = NightBgDeep
                 )
             ) {
                 Text("Guardar clave", fontWeight = FontWeight.Bold)
@@ -3526,8 +4373,8 @@ private fun NutritionBackupDialog(
                 Button(
                     onClick = onExportClick,
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = SyncSuccessGreen,
-                        contentColor = Color(0xFF061610)
+                        containerColor = ArcReactorCyan,
+                        contentColor = NightBgDeep
                     ),
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -3535,6 +4382,7 @@ private fun NutritionBackupDialog(
                 }
                 OutlinedButton(
                     onClick = onImportClick,
+                    border = BorderStroke(0.85.dp, MinimalHairline),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text("Importar JSON", color = TextStarlight)
@@ -3549,6 +4397,126 @@ private fun NutritionBackupDialog(
         }
     )
 }
+
+@Composable
+private fun CameraAiPlatePreview(
+    torchEnabled: Boolean,
+    onCameraReady: (ImageCapture, PreviewView) -> Unit
+) {
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var boundCamera by remember { mutableStateOf<Camera?>(null) }
+    var cameraProviderRef by remember { mutableStateOf<ProcessCameraProvider?>(null) }
+
+    LaunchedEffect(torchEnabled, boundCamera) {
+        val cam = boundCamera ?: return@LaunchedEffect
+        if (cam.cameraInfo.hasFlashUnit()) {
+            runCatching { cam.cameraControl.enableTorch(torchEnabled) }
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            runCatching { boundCamera?.cameraControl?.enableTorch(false) }
+            runCatching { cameraProviderRef?.unbindAll() }
+        }
+    }
+
+    AndroidView(
+        modifier = Modifier.fillMaxSize(),
+        factory = { ctx ->
+            val previewView = PreviewView(ctx)
+            val cameraProviderFuture = ProcessCameraProvider.getInstance(ctx)
+            cameraProviderFuture.addListener({
+                try {
+                    val provider = cameraProviderFuture.get()
+                    cameraProviderRef = provider
+                    val preview = Preview.Builder().build().also {
+                        it.surfaceProvider = previewView.surfaceProvider
+                    }
+                    val imageCapture = ImageCapture.Builder()
+                        .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
+                        .build()
+                    provider.unbindAll()
+                    boundCamera = provider.bindToLifecycle(
+                        lifecycleOwner,
+                        CameraSelector.DEFAULT_BACK_CAMERA,
+                        preview,
+                        imageCapture
+                    )
+                    onCameraReady(imageCapture, previewView)
+                } catch (e: Exception) {
+                    Log.e("NutritionAiCam", "CameraX bind failed", e)
+                }
+            }, ContextCompat.getMainExecutor(ctx))
+            previewView
+        }
+    )
+}
+
+private fun captureSharpPlateBitmap(
+    context: Context,
+    imageCapture: ImageCapture?,
+    previewView: PreviewView?,
+    executor: Executor,
+    onResult: (Bitmap?) -> Unit
+) {
+    val mainExecutor = ContextCompat.getMainExecutor(context)
+    if (imageCapture == null) {
+        onResult(previewView?.bitmap?.let { normalizeCapturedBitmap(it, 0) })
+        return
+    }
+    try {
+        imageCapture.takePicture(
+            executor,
+            object : ImageCapture.OnImageCapturedCallback() {
+                override fun onCaptureSuccess(image: ImageProxy) {
+                    val processed = try {
+                        val raw = image.toBitmap()
+                        normalizeCapturedBitmap(raw, image.imageInfo.rotationDegrees)
+                    } catch (_: Exception) {
+                        null
+                    } finally {
+                        image.close()
+                    }
+                    mainExecutor.execute {
+                        onResult(processed ?: previewView?.bitmap)
+                    }
+                }
+
+                override fun onError(exception: ImageCaptureException) {
+                    mainExecutor.execute {
+                        onResult(previewView?.bitmap?.let { normalizeCapturedBitmap(it, 0) })
+                    }
+                }
+            }
+        )
+    } catch (_: Exception) {
+        mainExecutor.execute {
+            onResult(previewView?.bitmap?.let { normalizeCapturedBitmap(it, 0) })
+        }
+    }
+}
+
+private fun normalizeCapturedBitmap(raw: Bitmap, rotationDegrees: Int): Bitmap {
+    val rotated = if (rotationDegrees != 0) {
+        val matrix = Matrix().apply { postRotate(rotationDegrees.toFloat()) }
+        Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, matrix, true)
+    } else {
+        raw
+    }
+    val maxDim = maxOf(rotated.width, rotated.height)
+    if (maxDim <= 1600) return rotated
+    val scale = 1600f / maxDim.toFloat()
+    val targetW = (rotated.width * scale).roundToInt().coerceAtLeast(1)
+    val targetH = (rotated.height * scale).roundToInt().coerceAtLeast(1)
+    return Bitmap.createScaledBitmap(rotated, targetW, targetH, true)
+}
+
+private fun formatKgEs(value: Double): String =
+    String.format(Locale.US, "%.1f", value).replace('.', ',')
+
+private fun formatEsThousands(value: Int): String =
+    String.format(Locale.forLanguageTag("es-ES"), "%,d", value)
 
 private fun decodeUriToMutableBitmap(context: Context, uri: Uri): Bitmap? {
     return try {
@@ -3574,6 +4542,7 @@ private fun CameraBarcodePreview(
     val lifecycleOwner = LocalLifecycleOwner.current
     val cameraExecutor = remember { Executors.newSingleThreadExecutor() }
     var boundCamera by remember { mutableStateOf<Camera?>(null) }
+    var cameraProviderRef by remember { mutableStateOf<ProcessCameraProvider?>(null) }
 
     LaunchedEffect(torchEnabled, boundCamera) {
         val cam = boundCamera ?: return@LaunchedEffect
@@ -3615,14 +4584,9 @@ private fun CameraBarcodePreview(
 
     DisposableEffect(Unit) {
         onDispose {
-            try {
-                boundCamera?.cameraControl?.enableTorch(false)
-            } catch (_: Exception) {
-            }
-            try {
-                mlKitScanner.close()
-            } catch (_: Exception) {
-            }
+            runCatching { boundCamera?.cameraControl?.enableTorch(false) }
+            runCatching { cameraProviderRef?.unbindAll() }
+            runCatching { mlKitScanner.close() }
             cameraExecutor.shutdown()
         }
     }
@@ -3635,6 +4599,7 @@ private fun CameraBarcodePreview(
             cameraProviderFuture.addListener({
                 try {
                     val cameraProvider = cameraProviderFuture.get()
+                    cameraProviderRef = cameraProvider
                     val preview = Preview.Builder().build().also {
                         it.surfaceProvider = previewView.surfaceProvider
                     }
@@ -3728,7 +4693,6 @@ private fun tryZxingFallback(
         val raw = ByteArray(buffer.remaining())
         buffer.get(raw)
 
-        // Extraer luminancia limpia sin padding de rowStride
         val yData = ByteArray(width * height)
         for (row in 0 until height) {
             val srcOffset = row * rowStride
@@ -3737,7 +4701,6 @@ private fun tryZxingFallback(
             }
         }
 
-        // Intentar orientación original
         val source1 = PlanarYUVLuminanceSource(yData, width, height, 0, 0, width, height, false)
         val text1 = runCatching { reader.decodeWithState(BinaryBitmap(HybridBinarizer(source1))).text }.getOrNull()
         reader.reset()
@@ -3746,7 +4709,6 @@ private fun tryZxingFallback(
             return
         }
 
-        // Intentar rotado 90 grados (vital para códigos 1D EAN-13 con el móvil en vertical)
         val rotated = ByteArray(width * height)
         for (y in 0 until height) {
             for (x in 0 until width) {

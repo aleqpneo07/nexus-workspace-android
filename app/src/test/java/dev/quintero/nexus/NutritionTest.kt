@@ -463,6 +463,115 @@ class NutritionTest {
         assertTrue(ranked.contains("gemini-2.5-flash"))
     }
 
+    @Test
+    fun domainHelper_rescalesMealsExtractsRecentsDetectsSmartQueriesAndMacroSplits() {
+        val baseEntry = NutritionMealLogEntity(
+            id = "m-base",
+            dateIso = "2026-12-04",
+            mealType = MealType.LUNCH.name,
+            foodName = "Pechuga a la plancha",
+            brandOrSource = "Gemini IA · Foto",
+            servingGrams = 200,
+            calories = 330,
+            proteinG = 62,
+            carbsG = 0,
+            fatG = 8,
+            ingredientsSummary = "Pollo 200g",
+            updatedAtMillis = 500L
+        )
+        val scaledHalf = NutritionDomainHelper.rescaleMealLogForGrams(baseEntry, 100)
+        assertEquals(100, scaledHalf.servingGrams)
+        assertEquals(165, scaledHalf.calories)
+        assertEquals(31, scaledHalf.proteinG)
+        assertEquals(4, scaledHalf.fatG)
+
+        val clampedMin = NutritionDomainHelper.rescaleMealLogForGrams(baseEntry, 0)
+        assertEquals(1, clampedMin.servingGrams)
+        val clampedMax = NutritionDomainHelper.rescaleMealLogForGrams(baseEntry, 9000)
+        assertEquals(5000, clampedMax.servingGrams)
+
+        val logs = listOf(
+            baseEntry,
+            baseEntry.copy(id = "m-old", calories = 310, updatedAtMillis = 100L),
+            baseEntry.copy(
+                id = "m-scan-1",
+                foodName = "Yogur +Proteínas",
+                brandOrSource = "Hacendado · EAN",
+                servingGrams = 120,
+                calories = 62,
+                barcode = "8480000105042",
+                ingredientsSummary = "",
+                updatedAtMillis = 400L
+            ),
+            baseEntry.copy(
+                id = "m-scan-old",
+                foodName = "Yogur +Proteínas",
+                brandOrSource = "Hacendado · EAN",
+                servingGrams = 120,
+                calories = 60,
+                barcode = "8480000105042",
+                ingredientsSummary = "",
+                updatedAtMillis = 200L
+            ),
+            baseEntry.copy(
+                id = "m-ai-2",
+                foodName = "Salmón con arroz",
+                brandOrSource = "Gemini Vision",
+                servingGrams = 340,
+                calories = 540,
+                barcode = "",
+                ingredientsSummary = "",
+                updatedAtMillis = 600L
+            ),
+            baseEntry.copy(
+                id = "m-ai-2-dup",
+                foodName = "  salmón con arroz  ",
+                brandOrSource = "Gemini IA",
+                servingGrams = 170,
+                calories = 270,
+                barcode = "",
+                ingredientsSummary = "",
+                updatedAtMillis = 300L
+            )
+        )
+
+        val recents = NutritionDomainHelper.extractRecentUniqueFoods(logs, limit = 8)
+        // Deduplicates (foodName, servingGrams) keeping latest (m-base replaces m-old; m-scan-1 replaces m-scan-old;
+        // m-ai-2 and m-ai-2-dup differ in servingGrams so both appear)
+        assertEquals(4, recents.size)
+        assertEquals(330, recents.first { it.foodName == "Pechuga a la plancha" }.calories)
+        assertEquals(62, recents.first { it.foodName == "Yogur +Proteínas" }.calories)
+
+        val aiPlates = NutritionDomainHelper.extractRecentAiPlates(logs, limit = 5)
+        assertEquals(2, aiPlates.size)
+        assertEquals("Salmón con arroz", aiPlates.first().foodName)
+
+        val scanned = NutritionDomainHelper.extractRecentScannedBarcodes(logs, limit = 6)
+        assertEquals(1, scanned.size)
+        assertEquals("m-scan-1", scanned.first().id)
+
+        assertTrue(NutritionDomainHelper.looksLikeBarcodeOrQrPayload("8480000105042"))
+        assertTrue(NutritionDomainHelper.looksLikeBarcodeOrQrPayload("https://id.gs1.org/01/08480000105042"))
+        assertTrue(NutritionDomainHelper.looksLikeBarcodeOrQrPayload("(01)08480000105042"))
+        assertTrue(NutritionDomainHelper.looksLikeBarcodeOrQrPayload("{\"name\":\"Test\",\"kcal\":120}"))
+        assertFalse(NutritionDomainHelper.looksLikeBarcodeOrQrPayload("yogur griego"))
+        assertFalse(NutritionDomainHelper.looksLikeBarcodeOrQrPayload("123"))
+        assertFalse(NutritionDomainHelper.looksLikeBarcodeOrQrPayload("   "))
+
+        val (pPct, cPct, fPct) = NutritionDomainHelper.computeMacroCalorieSplitPercent(
+            proteinG = 180,
+            carbsG = 240,
+            fatG = 80
+        )
+        assertEquals(100, pPct + cPct + fPct)
+        assertEquals(30, pPct)
+        assertEquals(40, cPct)
+        assertEquals(30, fPct)
+
+        val (zP, zC, zF) = NutritionDomainHelper.computeMacroCalorieSplitPercent(0, 0, 0)
+        assertEquals(100, zP + zC + zF)
+    }
+
     private fun readTableColumns(db: SupportSQLiteDatabase, tableName: String): Map<String, String> {
         val map = linkedMapOf<String, String>()
         db.query("PRAGMA table_info(`$tableName`)").use { cursor ->

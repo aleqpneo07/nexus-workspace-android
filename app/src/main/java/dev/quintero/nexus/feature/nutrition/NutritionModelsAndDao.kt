@@ -10,6 +10,7 @@ import androidx.room.Transaction
 import com.squareup.moshi.Json
 import com.squareup.moshi.JsonClass
 import kotlinx.coroutines.flow.Flow
+import java.util.Locale
 import kotlin.math.roundToInt
 
 enum class MealType(val labelEs: String, val targetPct: Float, val iconEmoji: String) {
@@ -406,6 +407,109 @@ object NutritionDomainHelper {
         val carb = (product.carbsPer100g * factor).roundToInt().coerceAtLeast(0)
         val fat = (product.fatPer100g * factor).roundToInt().coerceAtLeast(0)
         return Quadruple(kcal, pro, carb, fat)
+    }
+
+    fun rescaleMealLogForGrams(
+        entry: NutritionMealLogEntity,
+        newGrams: Int
+    ): NutritionMealLogEntity {
+        val safeNewGrams = newGrams.coerceIn(1, 5000)
+        val ratio = safeNewGrams.toDouble() / entry.servingGrams.coerceAtLeast(1).toDouble()
+        return entry.copy(
+            servingGrams = safeNewGrams,
+            calories = (entry.calories * ratio).roundToInt().coerceIn(0, 10000),
+            proteinG = (entry.proteinG * ratio).roundToInt().coerceAtInBounds(),
+            carbsG = (entry.carbsG * ratio).roundToInt().coerceAtInBounds(),
+            fatG = (entry.fatG * ratio).roundToInt().coerceAtInBounds()
+        )
+    }
+
+    private fun Int.coerceAtInBounds(): Int = coerceIn(0, 1000)
+
+    fun extractRecentUniqueFoods(
+        allLogs: List<NutritionMealLogEntity>,
+        limit: Int = 8
+    ): List<NutritionMealLogEntity> {
+        if (limit <= 0) return emptyList()
+        val seen = HashSet<Pair<String, Int>>()
+        return allLogs
+            .sortedWith(
+                compareByDescending<NutritionMealLogEntity> { it.updatedAtMillis }
+                    .thenByDescending { it.dateIso }
+            )
+            .filter { entry ->
+                val normalizedName = entry.foodName.trim().lowercase(Locale.ROOT)
+                normalizedName.isNotEmpty() && seen.add(normalizedName to entry.servingGrams)
+            }
+            .take(limit)
+    }
+
+    fun extractRecentAiPlates(
+        allLogs: List<NutritionMealLogEntity>,
+        limit: Int = 5
+    ): List<NutritionMealLogEntity> {
+        if (limit <= 0) return emptyList()
+        val seen = HashSet<String>()
+        return allLogs
+            .filter { entry ->
+                entry.brandOrSource.contains("IA", ignoreCase = true) ||
+                    entry.brandOrSource.contains("Gemini", ignoreCase = true) ||
+                    entry.ingredientsSummary.isNotBlank()
+            }
+            .sortedWith(
+                compareByDescending<NutritionMealLogEntity> { it.updatedAtMillis }
+                    .thenByDescending { it.dateIso }
+            )
+            .filter { entry ->
+                val normalizedName = entry.foodName.trim().lowercase(Locale.ROOT)
+                normalizedName.isNotEmpty() && seen.add(normalizedName)
+            }
+            .take(limit)
+    }
+
+    fun extractRecentScannedBarcodes(
+        allLogs: List<NutritionMealLogEntity>,
+        limit: Int = 6
+    ): List<NutritionMealLogEntity> {
+        if (limit <= 0) return emptyList()
+        val seen = HashSet<String>()
+        return allLogs
+            .filter { it.barcode.isNotBlank() }
+            .sortedWith(
+                compareByDescending<NutritionMealLogEntity> { it.updatedAtMillis }
+                    .thenByDescending { it.dateIso }
+            )
+            .filter { entry ->
+                val cleanBarcode = entry.barcode.trim()
+                cleanBarcode.isNotEmpty() && seen.add(cleanBarcode)
+            }
+            .take(limit)
+    }
+
+    fun looksLikeBarcodeOrQrPayload(rawQuery: String): Boolean {
+        val trimmed = rawQuery.trim()
+        if (trimmed.isEmpty()) return false
+        if (trimmed.length >= 6 && trimmed.all { it.isDigit() }) return true
+        return trimmed.startsWith("http://", ignoreCase = true) ||
+            trimmed.startsWith("https://", ignoreCase = true) ||
+            trimmed.startsWith("]Q") ||
+            trimmed.startsWith("(01)") ||
+            trimmed.startsWith("{")
+    }
+
+    fun computeMacroCalorieSplitPercent(
+        proteinG: Int,
+        carbsG: Int,
+        fatG: Int
+    ): Triple<Int, Int, Int> {
+        val pCal = proteinG.coerceAtLeast(0) * 4
+        val cCal = carbsG.coerceAtLeast(0) * 4
+        val fCal = fatG.coerceAtLeast(0) * 9
+        val total = (pCal + cCal + fCal).coerceAtLeast(1)
+        val pPct = ((pCal * 100.0) / total).roundToInt().coerceIn(0, 100)
+        val cPct = ((cCal * 100.0) / total).roundToInt().coerceIn(0, 100 - pPct)
+        val fPct = (100 - pPct - cPct).coerceAtLeast(0)
+        return Triple(pPct, cPct, fPct)
     }
 }
 
