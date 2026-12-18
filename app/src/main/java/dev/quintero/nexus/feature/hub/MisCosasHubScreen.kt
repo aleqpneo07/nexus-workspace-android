@@ -2,6 +2,7 @@ package dev.quintero.nexus.feature.hub
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -34,16 +35,22 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.CloudDone
 import androidx.compose.material.icons.outlined.CloudOff
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.LockOpen
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Sync
+import androidx.compose.material.icons.outlined.WbSunny
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -129,13 +136,16 @@ import dev.quintero.nexus.feature.schedule.LiveStatusKind
 import dev.quintero.nexus.feature.schedule.UniSubject
 import dev.quintero.nexus.feature.schedule.UniversityScheduleRepository
 import dev.quintero.nexus.feature.schedule.UniversityScheduleScreen
+import dev.quintero.nexus.feature.snippets.SnippetsUiState
 import dev.quintero.nexus.feature.usage.UsageDomainHelper
 import dev.quintero.nexus.feature.usage.UsageUiState
 import dev.quintero.nexus.feature.vault.VaultUiState
+import dev.quintero.nexus.feature.webhooks.WebhooksUiState
 import dev.quintero.nexus.feature.workout.WorkoutUiState
 import dev.quintero.nexus.sync.MisCosasSyncUiState
 import kotlinx.coroutines.launch
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 enum class MisCosasModule {
     HUB,
@@ -149,7 +159,9 @@ enum class MisCosasModule {
     BOVEDA,
     FINANZAS,
     USO,
-    CARDIO
+    CARDIO,
+    SNIPPETS,
+    WEBHOOKS
 }
 
 private enum class HubCategoryFilter(val label: String) {
@@ -281,11 +293,21 @@ fun MisCosasHubScreen(
     showPinSetupBanner: Boolean = false,
     onOpenSecuritySettings: () -> Unit = {},
     onOpenPinSetup: () -> Unit = {},
-    onDismissPinSetupBanner: () -> Unit = {}
+    onDismissPinSetupBanner: () -> Unit = {},
+    hubDashboardUiState: HubDashboardUiState = HubDashboardUiState(),
+    onRefreshWeather: () -> Unit = {},
+    onChangeWeatherCity: (String) -> Unit = {},
+    onToggleHabit: (String) -> Unit = {},
+    onAddHabit: (String) -> Unit = {},
+    onDeleteHabit: (String) -> Unit = {},
+    snippetsUiState: SnippetsUiState = SnippetsUiState(),
+    webhooksUiState: WebhooksUiState = WebhooksUiState()
 ) {
     val todayHuman = DateTimeHelper.formatFullDayShortEs(DateTimeHelper.todayIso())
     val uniLive = remember { UniversityScheduleRepository.resolveLiveStatus() }
     var showCloudDialog by remember { mutableStateOf(false) }
+    var showWeatherDialog by remember { mutableStateOf(false) }
+    var showHabitsDialog by remember { mutableStateOf(false) }
     var cloudFeedback by remember { mutableStateOf<String?>(null) }
     var selectedFilter by remember { mutableStateOf(HubCategoryFilter.ALL) }
 
@@ -467,7 +489,43 @@ fun MisCosasHubScreen(
         else -> "${usageUiState.goalPercent}% META"
     }
 
+    val snippetsSubtitle = if (snippetsUiState.totalCount > 0) {
+        "${snippetsUiState.totalCount} comandos · ${snippetsUiState.favoritesCount} favoritos · Offline"
+    } else {
+        "Comandos de terminal, atajos y fragmentos offline"
+    }
+    val snippetsBadge = "${snippetsUiState.totalCount} CMD"
+
+    val webhooksSubtitle = if (webhooksUiState.totalHostsCount > 0) {
+        "${webhooksUiState.onlineHostsCount}/${webhooksUiState.totalHostsCount} equipos · ${webhooksUiState.webhookItems.size} hooks · ${webhooksUiState.linkItems.size} enlaces"
+    } else {
+        "Monitor LAN, webhooks HTTP y enlaces directos"
+    }
+    val webhooksBadge = if (webhooksUiState.totalHostsCount > 0) {
+        "${webhooksUiState.onlineHostsCount}/${webhooksUiState.totalHostsCount} ON"
+    } else {
+        "${webhooksUiState.totalItemsCount} ITEMS"
+    }
+
     val utilityGroupCards = listOf(
+        HubModuleCardSpec(
+            module = MisCosasModule.SNIPPETS,
+            title = "Snippets y comandos",
+            subtitle = snippetsSubtitle,
+            metaBadge = snippetsBadge,
+            icon = NexusIcons.Snippets,
+            accentColor = ArcReactorCyan,
+            testTag = "hub_card_snippets"
+        ),
+        HubModuleCardSpec(
+            module = MisCosasModule.WEBHOOKS,
+            title = "Accesos y webhooks",
+            subtitle = webhooksSubtitle,
+            metaBadge = webhooksBadge,
+            icon = NexusIcons.Webhooks,
+            accentColor = DoomEmerald,
+            testTag = "hub_card_webhooks"
+        ),
         HubModuleCardSpec(
             module = MisCosasModule.FINANZAS,
             title = "Gastos y suscripciones",
@@ -632,7 +690,7 @@ fun MisCosasHubScreen(
                                                 .background(ArcReactorCyan.copy(alpha = 0.85f))
                                         )
                                         Text(
-                                            text = "Centro de mando · 11 módulos E2EE",
+                                            text = "Centro de mando · 13 módulos E2EE",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = TextMutedSlate
                                         )
@@ -911,10 +969,41 @@ fun MisCosasHubScreen(
                                 accentColor = ElectricIndigoBright,
                                 icon = NexusIcons.Usage,
                                 module = MisCosasModule.USO
+                            ),
+                            HubPagerSlide(
+                                sectorLabel = "SNIPPETS",
+                                moduleTitle = "Snippets y comandos",
+                                heroValue = "${snippetsUiState.totalCount}",
+                                heroUnit = "CMD",
+                                detailLine = "${snippetsUiState.favoritesCount} favoritos · ${snippetsUiState.totalCopiesCount} copias en 1 toque",
+                                secondaryLine = "Git · ADB · Docker · Linux · SQL · Redes offline",
+                                progressFraction = null,
+                                accentColor = ArcReactorCyan,
+                                icon = NexusIcons.Snippets,
+                                module = MisCosasModule.SNIPPETS
+                            ),
+                            HubPagerSlide(
+                                sectorLabel = "RED & WEBHOOKS",
+                                moduleTitle = "Accesos y webhooks",
+                                heroValue = if (webhooksUiState.totalHostsCount > 0) {
+                                    "${webhooksUiState.onlineHostsCount}/${webhooksUiState.totalHostsCount}"
+                                } else {
+                                    "${webhooksUiState.totalItemsCount}"
+                                },
+                                heroUnit = if (webhooksUiState.totalHostsCount > 0) "HOSTS ON" else "ACCESOS",
+                                detailLine = "${webhooksUiState.webhookItems.size} webhooks · ${webhooksUiState.linkItems.size} accesos directos",
+                                secondaryLine = "Estado LAN TCP/HTTPS · Lanzador de webhooks",
+                                progressFraction = if (webhooksUiState.totalHostsCount > 0) {
+                                    (webhooksUiState.onlineHostsCount.toFloat() / webhooksUiState.totalHostsCount.toFloat()).coerceIn(0f, 1f)
+                                } else null,
+                                accentColor = DoomEmerald,
+                                icon = NexusIcons.Webhooks,
+                                module = MisCosasModule.WEBHOOKS
                             )
                         )
 
-                        val pagerState = rememberPagerState(pageCount = { slides.size })
+                        val totalPages = 1 + slides.size
+                        val pagerState = rememberPagerState(initialPage = 0, pageCount = { totalPages })
                         val coroutineScope = rememberCoroutineScope()
 
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -925,13 +1014,33 @@ fun MisCosasHubScreen(
                                     .fillMaxWidth()
                                     .testTag("hub_tactical_pager")
                             ) { page ->
-                                val slide = slides[page]
-                                HubTacticalPagerCard(
-                                    slide = slide,
-                                    pageIndex = page + 1,
-                                    totalPages = slides.size,
-                                    onClick = { onOpenModule(slide.module) }
-                                )
+                                if (page == 0) {
+                                    HubBriefingPagerCard(
+                                        dashboardState = hubDashboardUiState,
+                                        uniLive = uniLive,
+                                        nightUiState = nightUiState,
+                                        workoutUiState = workoutUiState,
+                                        consumedKcal = consumedKcal,
+                                        goalKcal = goalKcal,
+                                        proteinG = nutritionUiState.todayConsumedProteinG,
+                                        waterMl = nutritionUiState.todayMetric.waterMl,
+                                        cardioUiState = cardioUiState,
+                                        totalPages = totalPages,
+                                        onOpenModule = onOpenModule,
+                                        onOpenWeatherDialog = { showWeatherDialog = true },
+                                        onRefreshWeather = onRefreshWeather,
+                                        onToggleHabit = onToggleHabit,
+                                        onOpenHabitsDialog = { showHabitsDialog = true }
+                                    )
+                                } else {
+                                    val slide = slides[page - 1]
+                                    HubTacticalPagerCard(
+                                        slide = slide,
+                                        pageIndex = page + 1,
+                                        totalPages = totalPages,
+                                        onClick = { onOpenModule(slide.module) }
+                                    )
+                                }
                             }
 
                             // Clean centered pager indicators
@@ -944,8 +1053,9 @@ fun MisCosasHubScreen(
                                     horizontalArrangement = Arrangement.spacedBy(5.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    slides.forEachIndexed { idx, slide ->
+                                    for (idx in 0 until totalPages) {
                                         val isCurrent = pagerState.currentPage == idx
+                                        val indicatorColor = if (idx == 0) ArcReactorCyan else slides[idx - 1].accentColor
                                         val dotWidth by animateDpAsState(
                                             targetValue = if (isCurrent) 18.dp else 5.dp,
                                             label = "pager_dot_w"
@@ -956,7 +1066,7 @@ fun MisCosasHubScreen(
                                                 .width(dotWidth)
                                                 .clip(RoundedCornerShape(50))
                                                 .background(
-                                                    if (isCurrent) slide.accentColor.copy(alpha = 0.90f)
+                                                    if (isCurrent) indicatorColor.copy(alpha = 0.90f)
                                                     else NightGlassHighlight
                                                 )
                                                 .clickable {
@@ -1118,6 +1228,717 @@ fun MisCosasHubScreen(
             }
         )
     }
+
+    if (showWeatherDialog) {
+        HubWeatherCityDialog(
+            dashboardState = hubDashboardUiState,
+            onDismiss = { showWeatherDialog = false },
+            onRefresh = onRefreshWeather,
+            onChangeCity = onChangeWeatherCity
+        )
+    }
+
+    if (showHabitsDialog) {
+        HubHabitsManagerDialog(
+            dashboardState = hubDashboardUiState,
+            onDismiss = { showHabitsDialog = false },
+            onToggleHabit = onToggleHabit,
+            onAddHabit = onAddHabit,
+            onDeleteHabit = onDeleteHabit
+        )
+    }
+}
+
+@Composable
+private fun HubBriefingPagerCard(
+    dashboardState: HubDashboardUiState,
+    uniLive: dev.quintero.nexus.feature.schedule.UniLiveStatus,
+    nightUiState: NightPlannerUiState,
+    workoutUiState: WorkoutUiState,
+    consumedKcal: Int,
+    goalKcal: Int,
+    proteinG: Int,
+    waterMl: Int,
+    cardioUiState: CardioUiState,
+    totalPages: Int,
+    onOpenModule: (MisCosasModule) -> Unit,
+    onOpenWeatherDialog: () -> Unit,
+    onRefreshWeather: () -> Unit,
+    onToggleHabit: (String) -> Unit,
+    onOpenHabitsDialog: () -> Unit
+) {
+    val armorShape = rememberArmorShape(12.dp)
+    val weather = dashboardState.weather
+    val tempLabel = weather.temperatureC?.let { "${it.roundToInt()}°C" } ?: "--°"
+    val weatherLabel = if (dashboardState.isLoadingWeather) {
+        "${weather.cityName} · Cargando..."
+    } else if (weather.temperatureC != null) {
+        "${weather.cityName} · $tempLabel · ${weather.conditionLabel}"
+    } else {
+        "${weather.cityName} · Ver clima"
+    }
+
+    val hasLiveClass = uniLive.kind == LiveStatusKind.ACTIVE_NOW || uniLive.kind == LiveStatusKind.NEXT_TODAY
+    val classTileTitle = if (hasLiveClass) "CLASE HOY" else "TAREAS HOY"
+    val classTileValue = if (hasLiveClass) {
+        uniLive.mainText
+    } else {
+        "${nightUiState.todayPendingCount} para hoy"
+    }
+    val classTileSub = if (hasLiveClass) {
+        "${nightUiState.totalPendingCount} tareas pend."
+    } else {
+        "${nightUiState.totalPendingCount} total pend."
+    }
+    val classTargetModule = if (hasLiveClass) MisCosasModule.MI_HORARIO else MisCosasModule.NIGHT_PLANNER
+
+    val workoutValue = if (workoutUiState.todayCompletedDays.isNotEmpty()) {
+        "Completado ✓"
+    } else {
+        workoutUiState.currentPlan.label
+    }
+    val workoutSub = if (workoutUiState.todayCompletedDays.isNotEmpty()) {
+        "Entreno al día"
+    } else {
+        "Sesión planificada"
+    }
+
+    val macrosValue = "$consumedKcal / $goalKcal"
+    val macrosSub = "${proteinG}g prot · ${waterMl}ml"
+
+    val stepsValue = if (cardioUiState.todaySteps.stepsCount > 0) {
+        "${CardioTrackEngine.formatSteps(cardioUiState.todaySteps.stepsCount)} p."
+    } else {
+        CardioTrackEngine.formatDistanceKm(cardioUiState.weekDistanceMeters)
+    }
+    val stepsSub = if (cardioUiState.todaySteps.stepsCount > 0) {
+        "${cardioUiState.stepsGoalPercent}% meta Watch"
+    } else {
+        "${cardioUiState.allActivities.size} rutas GPS"
+    }
+
+    val animatedHabitsProgress by animateFloatAsState(
+        targetValue = dashboardState.habitsProgressFraction.coerceIn(0f, 1f),
+        label = "briefing_habits_progress"
+    )
+
+    Surface(
+        shape = armorShape,
+        color = NightCardSurface,
+        border = BorderStroke(
+            width = 0.9.dp,
+            brush = Brush.linearGradient(
+                listOf(
+                    ArcReactorCyan.copy(alpha = 0.45f),
+                    NightGlassHighlight.copy(alpha = 0.78f),
+                    MinimalHairline
+                )
+            )
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("hub_briefing_card")
+    ) {
+        Box(modifier = Modifier.fillMaxWidth()) {
+            Canvas(modifier = Modifier.matchParentSize()) {
+                val strokePx = 1.1.dp.toPx()
+                val arm = 8.dp.toPx()
+                val inset = 6.dp.toPx()
+                val chamferInset = 14.dp.toPx()
+                val cornerColor = ArcReactorCyan.copy(alpha = 0.36f)
+
+                drawLine(
+                    color = cornerColor,
+                    start = Offset(size.width - chamferInset - arm, inset),
+                    end = Offset(size.width - chamferInset, inset),
+                    strokeWidth = strokePx
+                )
+                drawLine(
+                    color = cornerColor,
+                    start = Offset(size.width - inset, chamferInset),
+                    end = Offset(size.width - inset, chamferInset + arm),
+                    strokeWidth = strokePx
+                )
+                drawLine(
+                    color = cornerColor,
+                    start = Offset(inset, size.height - chamferInset - arm),
+                    end = Offset(inset, size.height - chamferInset),
+                    strokeWidth = strokePx
+                )
+                drawLine(
+                    color = cornerColor,
+                    start = Offset(chamferInset, size.height - inset),
+                    end = Offset(chamferInset + arm, size.height - inset),
+                    strokeWidth = strokePx
+                )
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(
+                        Brush.radialGradient(
+                            colors = listOf(ArcReactorCyan.copy(alpha = 0.08f), Color.Transparent),
+                            center = Offset(70f, 36f),
+                            radius = 520f
+                        )
+                    )
+                    .padding(horizontal = 15.dp, vertical = 13.dp),
+                verticalArrangement = Arrangement.spacedBy(9.dp)
+            ) {
+                // Header: BRIEFING HOY + Weather pill + page index
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(6.dp)
+                                .clip(CircleShape)
+                                .background(DoomEmerald)
+                        )
+                        Text(
+                            text = "BRIEFING HOY",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = JetBrainsMonoFontFamily,
+                                letterSpacing = 1.1.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 10.sp
+                            ),
+                            color = ArcReactorCyan
+                        )
+                        Text(
+                            text = "01/%02d".format(totalPages),
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontSize = 9.5.sp
+                            ),
+                            color = TextMutedSlate.copy(alpha = 0.72f)
+                        )
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Surface(
+                            onClick = onOpenWeatherDialog,
+                            shape = RoundedCornerShape(50),
+                            color = ObsidianGlass,
+                            border = BorderStroke(0.8.dp, MinimalHairline),
+                            modifier = Modifier.testTag("briefing_weather_pill")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.WbSunny,
+                                    contentDescription = "Clima local",
+                                    tint = StarkGold,
+                                    modifier = Modifier.size(12.dp)
+                                )
+                                Text(
+                                    text = weatherLabel,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = JetBrainsMonoFontFamily,
+                                        fontSize = 9.5.sp,
+                                        fontWeight = FontWeight.Medium
+                                    ),
+                                    color = TextStarlight,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+
+                        Surface(
+                            onClick = onRefreshWeather,
+                            shape = CircleShape,
+                            color = ObsidianGlass,
+                            border = BorderStroke(0.8.dp, MinimalHairline),
+                            modifier = Modifier.size(24.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Refresh,
+                                    contentDescription = "Actualizar clima",
+                                    tint = ArcReactorCyan,
+                                    modifier = Modifier.size(12.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // 2x2 Summary Bento Grid
+                Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        BriefingMiniTile(
+                            label = classTileTitle,
+                            value = classTileValue,
+                            subtitle = classTileSub,
+                            accentColor = ArcReactorCyan,
+                            onClick = { onOpenModule(classTargetModule) },
+                            modifier = Modifier.weight(1f)
+                        )
+                        BriefingMiniTile(
+                            label = "ENTRENO",
+                            value = workoutValue,
+                            subtitle = workoutSub,
+                            accentColor = StarkCrimson,
+                            onClick = { onOpenModule(MisCosasModule.ENTRENO) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        BriefingMiniTile(
+                            label = "MACROS",
+                            value = macrosValue,
+                            subtitle = macrosSub,
+                            accentColor = StarkGold,
+                            onClick = { onOpenModule(MisCosasModule.NUTRICION) },
+                            modifier = Modifier.weight(1f)
+                        )
+                        BriefingMiniTile(
+                            label = "ACTIVIDAD",
+                            value = stepsValue,
+                            subtitle = stepsSub,
+                            accentColor = CardioOrangeSoft,
+                            onClick = { onOpenModule(MisCosasModule.CARDIO) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+
+                // Daily Habits Progress Bar + Interactive Toggle Chips
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "HÁBITOS HOY · ${dashboardState.habitsCompletedCount}/${dashboardState.habitsTotalCount} (${(dashboardState.habitsProgressFraction * 100).roundToInt()}%)",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontSize = 9.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                letterSpacing = 0.6.sp
+                            ),
+                            color = TextStarlight
+                        )
+                        Surface(
+                            onClick = onOpenHabitsDialog,
+                            shape = RoundedCornerShape(50),
+                            color = ObsidianGlass,
+                            border = BorderStroke(0.75.dp, MinimalHairline)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Add,
+                                    contentDescription = "Gestionar hábitos",
+                                    tint = DoomEmerald,
+                                    modifier = Modifier.size(11.dp)
+                                )
+                                Text(
+                                    text = "Editar",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+                                    color = TextMutedSlate
+                                )
+                            }
+                        }
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(4.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(NightBgDeep)
+                    ) {
+                        if (animatedHabitsProgress > 0f) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(animatedHabitsProgress.coerceIn(0.03f, 1f))
+                                    .fillMaxHeight()
+                                    .clip(RoundedCornerShape(50))
+                                    .background(
+                                        Brush.horizontalGradient(
+                                            listOf(DoomEmerald.copy(alpha = 0.72f), DoomEmerald)
+                                        )
+                                    )
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        dashboardState.habits.forEach { habit ->
+                            val done = habit.isCompletedOn(dashboardState.todayIso)
+                            Surface(
+                                onClick = { onToggleHabit(habit.id) },
+                                shape = RoundedCornerShape(8.dp),
+                                color = if (done) DoomEmerald.copy(alpha = 0.16f) else ObsidianGlass,
+                                border = BorderStroke(
+                                    0.75.dp,
+                                    if (done) DoomEmerald.copy(alpha = 0.55f) else MinimalHairline
+                                )
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    if (done) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Check,
+                                            contentDescription = null,
+                                            tint = DoomEmerald,
+                                            modifier = Modifier.size(11.dp)
+                                        )
+                                    }
+                                    Text(
+                                        text = habit.title,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontSize = 10.sp,
+                                            fontWeight = if (done) FontWeight.Bold else FontWeight.Medium
+                                        ),
+                                        color = if (done) DoomEmerald else TextStarlight,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BriefingMiniTile(
+    label: String,
+    value: String,
+    subtitle: String,
+    accentColor: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(10.dp),
+        color = ObsidianGlass,
+        border = BorderStroke(0.75.dp, accentColor.copy(alpha = 0.25f)),
+        modifier = modifier
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 7.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(4.5.dp)
+                        .clip(CircleShape)
+                        .background(accentColor)
+                )
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontSize = 8.5.sp,
+                        letterSpacing = 0.6.sp,
+                        fontWeight = FontWeight.SemiBold
+                    ),
+                    color = TextMutedSlate,
+                    maxLines = 1
+                )
+            }
+            Text(
+                text = value,
+                style = MaterialTheme.typography.labelLarge.copy(
+                    fontFamily = JetBrainsMonoFontFamily,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold
+                ),
+                color = TextMoonlight,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                color = TextMutedSlate,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun HubWeatherCityDialog(
+    dashboardState: HubDashboardUiState,
+    onDismiss: () -> Unit,
+    onRefresh: () -> Unit,
+    onChangeCity: (String) -> Unit
+) {
+    val weather = dashboardState.weather
+    var cityInput by remember(weather.cityName) { mutableStateOf(weather.cityName) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = NightCardSurface,
+        titleContentColor = TextMoonlight,
+        textContentColor = TextStarlight,
+        title = {
+            Text(
+                text = "Clima local · Open-Meteo",
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                val tempSummary = weather.temperatureC?.let {
+                    "${it.roundToInt()}°C · ${weather.conditionLabel}"
+                } ?: "Sin datos descargados todavía"
+                val rangeSummary = if (weather.tempMinC != null && weather.tempMaxC != null) {
+                    "Mín ${weather.tempMinC.roundToInt()}° / Máx ${weather.tempMaxC.roundToInt()}°" +
+                        (weather.rainProbabilityPct?.let { " · Lluvia $it%" } ?: "")
+                } else {
+                    "Sin API Key · Caché offline automática"
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = ObsidianGlass,
+                    border = BorderStroke(0.8.dp, MinimalHairline),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Text(
+                            text = weather.cityName,
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            color = ArcReactorCyan
+                        )
+                        Text(
+                            text = tempSummary,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = TextMoonlight
+                        )
+                        Text(
+                            text = rangeSummary,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextMutedSlate
+                        )
+                    }
+                }
+
+                OutlinedTextField(
+                    value = cityInput,
+                    onValueChange = { cityInput = it },
+                    label = { Text("Cambiar ciudad (ej. Huelva, Sevilla, Madrid)") },
+                    singleLine = true,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = ArcReactorCyan,
+                        unfocusedBorderColor = MinimalHairline,
+                        focusedTextColor = TextMoonlight,
+                        unfocusedTextColor = TextMoonlight,
+                        focusedLabelColor = ArcReactorCyan,
+                        unfocusedLabelColor = TextMutedSlate
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                if (!dashboardState.cityFeedback.isNullOrBlank()) {
+                    Text(
+                        text = dashboardState.cityFeedback,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = StarkGold
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onChangeCity(cityInput) },
+                enabled = cityInput.isNotBlank() && !dashboardState.isLoadingWeather,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = ArcReactorCyan,
+                    contentColor = Color(0xFF04141F)
+                )
+            ) {
+                Text(if (dashboardState.isLoadingWeather) "Cargando..." else "Actualizar", fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(onClick = onRefresh) {
+                    Text("Refrescar", color = DoomEmerald)
+                }
+                OutlinedButton(onClick = onDismiss) {
+                    Text("Cerrar", color = TextStarlight)
+                }
+            }
+        }
+    )
+}
+
+@Composable
+private fun HubHabitsManagerDialog(
+    dashboardState: HubDashboardUiState,
+    onDismiss: () -> Unit,
+    onToggleHabit: (String) -> Unit,
+    onAddHabit: (String) -> Unit,
+    onDeleteHabit: (String) -> Unit
+) {
+    var newHabitTitle by remember { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = NightCardSurface,
+        titleContentColor = TextMoonlight,
+        textContentColor = TextStarlight,
+        title = {
+            Text(
+                text = "Hábitos diarios",
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "Se reinician automáticamente cada día para medir tu constancia en el Briefing.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextMutedSlate
+                )
+                dashboardState.habits.forEach { habit ->
+                    val done = habit.isCompletedOn(dashboardState.todayIso)
+                    Surface(
+                        onClick = { onToggleHabit(habit.id) },
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (done) DoomEmerald.copy(alpha = 0.14f) else ObsidianGlass,
+                        border = BorderStroke(
+                            0.8.dp,
+                            if (done) DoomEmerald.copy(alpha = 0.45f) else MinimalHairline
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 11.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Check,
+                                    contentDescription = null,
+                                    tint = if (done) DoomEmerald else TextMutedSlate.copy(alpha = 0.4f),
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = habit.title,
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        fontWeight = if (done) FontWeight.Bold else FontWeight.Medium
+                                    ),
+                                    color = if (done) DoomEmerald else TextMoonlight
+                                )
+                            }
+                            IconButton(
+                                onClick = { onDeleteHabit(habit.id) },
+                                modifier = Modifier.size(26.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.DeleteOutline,
+                                    contentDescription = "Eliminar hábito",
+                                    tint = StarkCrimson,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = newHabitTitle,
+                        onValueChange = { newHabitTitle = it },
+                        label = { Text("Nuevo hábito") },
+                        singleLine = true,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = DoomEmerald,
+                            unfocusedBorderColor = MinimalHairline,
+                            focusedTextColor = TextMoonlight,
+                            unfocusedTextColor = TextMoonlight,
+                            focusedLabelColor = DoomEmerald,
+                            unfocusedLabelColor = TextMutedSlate
+                        ),
+                        modifier = Modifier.weight(1f)
+                    )
+                    Button(
+                        onClick = {
+                            if (newHabitTitle.isNotBlank()) {
+                                onAddHabit(newHabitTitle)
+                                newHabitTitle = ""
+                            }
+                        },
+                        enabled = newHabitTitle.isNotBlank(),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = DoomEmerald,
+                            contentColor = Color(0xFF041910)
+                        )
+                    ) {
+                        Text("Añadir", fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            OutlinedButton(onClick = onDismiss) {
+                Text("Listo", color = TextStarlight)
+            }
+        }
+    )
 }
 
 private data class HubPagerSlide(

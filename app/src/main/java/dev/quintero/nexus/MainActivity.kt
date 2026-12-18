@@ -119,10 +119,15 @@ import dev.quintero.nexus.feature.nutrition.NutritionViewModel
 import dev.quintero.nexus.feature.progress.BodyProgressModuleScreen
 import dev.quintero.nexus.feature.progress.BodyProgressViewModel
 import dev.quintero.nexus.feature.schedule.UniversityScheduleRepository
+import dev.quintero.nexus.feature.hub.HubDashboardViewModel
+import dev.quintero.nexus.feature.snippets.SnippetsModuleScreen
+import dev.quintero.nexus.feature.snippets.SnippetsViewModel
 import dev.quintero.nexus.feature.usage.UsageModuleScreen
 import dev.quintero.nexus.feature.usage.UsageViewModel
 import dev.quintero.nexus.feature.vault.VaultModuleScreen
 import dev.quintero.nexus.feature.vault.VaultViewModel
+import dev.quintero.nexus.feature.webhooks.WebhooksModuleScreen
+import dev.quintero.nexus.feature.webhooks.WebhooksViewModel
 import dev.quintero.nexus.feature.workout.WorkoutModuleScreen
 import dev.quintero.nexus.feature.workout.WorkoutViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -146,6 +151,9 @@ class MainActivity : ComponentActivity() {
     private val financeViewModel: FinanceViewModel by viewModels()
     private val usageViewModel: UsageViewModel by viewModels()
     private val cardioViewModel: CardioViewModel by viewModels()
+    private val hubDashboardViewModel: HubDashboardViewModel by viewModels()
+    private val snippetsViewModel: SnippetsViewModel by viewModels()
+    private val webhooksViewModel: WebhooksViewModel by viewModels()
     private val oAuthNavigationTick = MutableStateFlow(0)
     private val requestedModuleTick = MutableStateFlow<Pair<MisCosasModule, Int>?>(null)
     private val syncManager by lazy { MisCosasCloudSyncManager.getInstance(applicationContext) }
@@ -168,6 +176,7 @@ class MainActivity : ComponentActivity() {
         financeViewModel.refreshTodayDateIfNeeded()
         usageViewModel.refreshUsageStats()
         cardioViewModel.onAppForeground()
+        hubDashboardViewModel.refreshIfNeeded()
     }
 
     override fun onStop() {
@@ -196,6 +205,9 @@ class MainActivity : ComponentActivity() {
                 val financeState by financeViewModel.uiState.collectAsStateWithLifecycle()
                 val usageState by usageViewModel.uiState.collectAsStateWithLifecycle()
                 val cardioState by cardioViewModel.uiState.collectAsStateWithLifecycle()
+                val hubDashboardState by hubDashboardViewModel.uiState.collectAsStateWithLifecycle()
+                val snippetsState by snippetsViewModel.uiState.collectAsStateWithLifecycle()
+                val webhooksState by webhooksViewModel.uiState.collectAsStateWithLifecycle()
                 val cloudSyncState by syncManager.syncState.collectAsStateWithLifecycle()
                 val securityConfig by appSecurityManager.configFlow.collectAsStateWithLifecycle()
                 val oAuthTick by oAuthNavigationTick.collectAsStateWithLifecycle()
@@ -296,7 +308,15 @@ class MainActivity : ComponentActivity() {
                                                 showPinSetupBanner = !securityConfig.isPinEnabled && !securityConfig.setupPromptDismissed,
                                                 onOpenSecuritySettings = { showSecuritySettingsDialog = true },
                                                 onOpenPinSetup = { showJarvisPinSetup = true },
-                                                onDismissPinSetupBanner = appSecurityManager::dismissSetupPrompt
+                                                onDismissPinSetupBanner = appSecurityManager::dismissSetupPrompt,
+                                                hubDashboardUiState = hubDashboardState,
+                                                onRefreshWeather = { hubDashboardViewModel.refreshIfNeeded(force = true) },
+                                                onChangeWeatherCity = hubDashboardViewModel::updateCityByName,
+                                                onToggleHabit = hubDashboardViewModel::toggleHabit,
+                                                onAddHabit = hubDashboardViewModel::addHabit,
+                                                onDeleteHabit = hubDashboardViewModel::deleteHabit,
+                                                snippetsUiState = snippetsState,
+                                                webhooksUiState = webhooksState
                                             )
                                         }
 
@@ -379,6 +399,20 @@ class MainActivity : ComponentActivity() {
                                         MisCosasModule.CARDIO -> {
                                             CardioModuleScreen(
                                                 viewModel = cardioViewModel,
+                                                onBackToHub = { activeModule = MisCosasModule.HUB }
+                                            )
+                                        }
+
+                                        MisCosasModule.SNIPPETS -> {
+                                            SnippetsModuleScreen(
+                                                viewModel = snippetsViewModel,
+                                                onBackToHub = { activeModule = MisCosasModule.HUB }
+                                            )
+                                        }
+
+                                        MisCosasModule.WEBHOOKS -> {
+                                            WebhooksModuleScreen(
+                                                viewModel = webhooksViewModel,
                                                 onBackToHub = { activeModule = MisCosasModule.HUB }
                                             )
                                         }

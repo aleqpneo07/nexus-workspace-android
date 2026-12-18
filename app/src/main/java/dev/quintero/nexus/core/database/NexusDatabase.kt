@@ -29,11 +29,15 @@ import dev.quintero.nexus.feature.planner.NightTaskEntity
 import dev.quintero.nexus.feature.planner.SyncState
 import dev.quintero.nexus.feature.planner.TaskCategory
 import dev.quintero.nexus.feature.planner.TaskPriority
+import dev.quintero.nexus.feature.snippets.CommandSnippetDao
+import dev.quintero.nexus.feature.snippets.CommandSnippetEntity
 import dev.quintero.nexus.feature.usage.UsageAppRuleEntity
 import dev.quintero.nexus.feature.usage.UsageDailySnapshotEntity
 import dev.quintero.nexus.feature.usage.UsageDao
 import dev.quintero.nexus.feature.vault.VaultDao
 import dev.quintero.nexus.feature.vault.VaultEntryEntity
+import dev.quintero.nexus.feature.webhooks.QuickAccessDao
+import dev.quintero.nexus.feature.webhooks.QuickAccessItemEntity
 import dev.quintero.nexus.feature.workout.WorkoutDao
 import dev.quintero.nexus.feature.workout.WorkoutDraftEntity
 import dev.quintero.nexus.feature.workout.WorkoutSessionEntity
@@ -59,9 +63,11 @@ import dev.quintero.nexus.feature.workout.WorkoutSessionEntity
         UsageDailySnapshotEntity::class,
         CardioGoalProfileEntity::class,
         CardioDailyStepsEntity::class,
-        CardioActivityEntity::class
+        CardioActivityEntity::class,
+        CommandSnippetEntity::class,
+        QuickAccessItemEntity::class
     ],
-    version = 11,
+    version = 12,
     exportSchema = false
 )
 abstract class NexusDatabase : RoomDatabase() {
@@ -76,6 +82,8 @@ abstract class NexusDatabase : RoomDatabase() {
     abstract fun financeDao(): FinanceDao
     abstract fun usageDao(): UsageDao
     abstract fun cardioDao(): CardioDao
+    abstract fun commandSnippetDao(): CommandSnippetDao
+    abstract fun quickAccessDao(): QuickAccessDao
 
     companion object {
         @Volatile
@@ -448,6 +456,43 @@ abstract class NexusDatabase : RoomDatabase() {
             }
         }
 
+        internal val MIGRATION_11_12 = object : Migration(11, 12) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `command_snippets` (
+                        `id` TEXT NOT NULL PRIMARY KEY,
+                        `title` TEXT NOT NULL,
+                        `commandText` TEXT NOT NULL,
+                        `description` TEXT NOT NULL,
+                        `category` TEXT NOT NULL,
+                        `isFavorite` INTEGER NOT NULL,
+                        `usageCount` INTEGER NOT NULL,
+                        `updatedAtMillis` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `quick_access_items` (
+                        `id` TEXT NOT NULL PRIMARY KEY,
+                        `title` TEXT NOT NULL,
+                        `type` TEXT NOT NULL,
+                        `targetUrlOrHost` TEXT NOT NULL,
+                        `port` INTEGER NOT NULL,
+                        `httpMethod` TEXT NOT NULL,
+                        `headersJson` TEXT NOT NULL,
+                        `bodyJson` TEXT NOT NULL,
+                        `requireConfirmation` INTEGER NOT NULL,
+                        `category` TEXT NOT NULL,
+                        `sortOrder` INTEGER NOT NULL,
+                        `updatedAtMillis` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
         fun getInstance(context: Context): NexusDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -465,7 +510,8 @@ abstract class NexusDatabase : RoomDatabase() {
                         MIGRATION_7_8,
                         MIGRATION_8_9,
                         MIGRATION_9_10,
-                        MIGRATION_10_11
+                        MIGRATION_10_11,
+                        MIGRATION_11_12
                     )
                     .build()
                 INSTANCE = instance

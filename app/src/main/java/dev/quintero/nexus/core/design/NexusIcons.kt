@@ -278,4 +278,50 @@ object NexusIcons {
             }
         }
     }
+
+    /** Snippets y comandos — minimalist terminal prompt frame (>_). */
+    val Snippets: ImageVector by lazy {
+        minimalIcon("NexusSnippets") {
+            strokePath {
+                // Clean terminal frame
+                moveTo(3.5f, 7f)
+                curveTo(3.5f, 5.62f, 4.62f, 4.5f, 6f, 4.5f)
+                horizontalLineTo(18f)
+                curveTo(19.38f, 4.5f, 20.5f, 5.62f, 20.5f, 7f)
+                verticalLineTo(17f)
+                curveTo(20.5f, 18.38f, 19.38f, 19.5f, 18f, 19.5f)
+                horizontalLineTo(6f)
+                curveTo(4.62f, 19.5f, 3.5f, 18.38f, 3.5f, 17f)
+                close()
+                // Chevron '>'
+                moveTo(7.5f, 9.5f)
+                lineTo(10.5f, 12f)
+                lineTo(7.5f, 14.5f)
+                // Underscore '_'
+                moveTo(12.5f, 14.5f)
+                horizontalLineTo(16.5f)
+            }
+        }
+    }
+
+    /** Accesos, red y webhooks — minimalist lightning bolt with peripheral network nodes. */
+    val Webhooks: ImageVector by lazy {
+        minimalIcon("NexusWebhooks") {
+            strokePath {
+                // Central webhook lightning bolt
+                moveTo(13.2f, 4.2f)
+                lineTo(7.8f, 12.6f)
+                horizontalLineTo(12.2f)
+                lineTo(10.8f, 19.8f)
+                lineTo(16.2f, 11.4f)
+                horizontalLineTo(11.8f)
+                close()
+                // Subtle peripheral LAN node pulses
+                moveTo(5.2f, 5.5f)
+                arcTo(1.2f, 1.2f, 0f, isMoreThanHalf = true, isPositiveArc = true, 5.19f, 5.5f)
+                moveTo(18.8f, 18.5f)
+                arcTo(1.2f, 1.2f, 0f, isMoreThanHalf = true, isPositiveArc = true, 18.79f, 18.5f)
+            }
+        }
+    }
 }

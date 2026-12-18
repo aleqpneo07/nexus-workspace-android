@@ -26,8 +26,8 @@ android {
         applicationId = "dev.quintero.nexus.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 22
-        versionName = "4.3.3"
+        versionCode = 23
+        versionName = "4.4.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
