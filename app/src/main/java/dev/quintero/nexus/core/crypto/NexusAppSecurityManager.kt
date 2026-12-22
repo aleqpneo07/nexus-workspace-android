@@ -13,7 +13,10 @@ data class NexusAppSecurityConfig(
     val relockTimeoutSeconds: Int = 30, // -1 = solo al abrir, 0 = inmediato, 30 = 30s, 120 = 2m
     val flagSecureInVault: Boolean = true,
     val flagSecureAppWide: Boolean = false,
-    val setupPromptDismissed: Boolean = false
+    val setupPromptDismissed: Boolean = false,
+    val jarvisVoiceEnabled: Boolean = true,
+    val jarvisHudSfxEnabled: Boolean = true,
+    val jarvisRespectSilentMode: Boolean = true
 )
 
 /**
@@ -42,7 +45,10 @@ class NexusAppSecurityManager private constructor(context: Context) {
             relockTimeoutSeconds = prefs.getInt(KEY_RELOCK_TIMEOUT_SEC, 30),
             flagSecureInVault = prefs.getBoolean(KEY_FLAG_SECURE_VAULT, true),
             flagSecureAppWide = prefs.getBoolean(KEY_FLAG_SECURE_APP, false),
-            setupPromptDismissed = prefs.getBoolean(KEY_SETUP_DISMISSED, false)
+            setupPromptDismissed = prefs.getBoolean(KEY_SETUP_DISMISSED, false),
+            jarvisVoiceEnabled = prefs.getBoolean(KEY_JARVIS_VOICE_ENABLED, true),
+            jarvisHudSfxEnabled = prefs.getBoolean(KEY_JARVIS_HUD_SFX_ENABLED, true),
+            jarvisRespectSilentMode = prefs.getBoolean(KEY_JARVIS_RESPECT_SILENT, true)
         )
     }
 
@@ -104,6 +110,21 @@ class NexusAppSecurityManager private constructor(context: Context) {
         _configFlow.update { it.copy(setupPromptDismissed = true) }
     }
 
+    fun setJarvisVoiceEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_JARVIS_VOICE_ENABLED, enabled).apply()
+        _configFlow.update { it.copy(jarvisVoiceEnabled = enabled) }
+    }
+
+    fun setJarvisHudSfxEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_JARVIS_HUD_SFX_ENABLED, enabled).apply()
+        _configFlow.update { it.copy(jarvisHudSfxEnabled = enabled) }
+    }
+
+    fun setJarvisRespectSilentMode(respect: Boolean) {
+        prefs.edit().putBoolean(KEY_JARVIS_RESPECT_SILENT, respect).apply()
+        _configFlow.update { it.copy(jarvisRespectSilentMode = respect) }
+    }
+
     fun shouldRelockOnForeground(lastBackgroundMillis: Long, nowMillis: Long = System.currentTimeMillis()): Boolean {
         val cfg = currentConfig
         if (!cfg.isPinEnabled) return false
@@ -125,6 +146,9 @@ class NexusAppSecurityManager private constructor(context: Context) {
         private const val KEY_FLAG_SECURE_VAULT = "jarvis_flag_secure_vault_v1"
         private const val KEY_FLAG_SECURE_APP = "jarvis_flag_secure_app_v1"
         private const val KEY_SETUP_DISMISSED = "jarvis_setup_prompt_dismissed_v1"
+        private const val KEY_JARVIS_VOICE_ENABLED = "jarvis_voice_enabled_v1"
+        private const val KEY_JARVIS_HUD_SFX_ENABLED = "jarvis_hud_sfx_enabled_v1"
+        private const val KEY_JARVIS_RESPECT_SILENT = "jarvis_respect_silent_v1"
 
         @Volatile
         private var INSTANCE: NexusAppSecurityManager? = null

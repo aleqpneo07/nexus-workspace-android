@@ -35,6 +35,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.CloudDone
@@ -43,6 +44,7 @@ import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.LockOpen
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.WbSunny
 import androidx.compose.material3.AlertDialog
@@ -85,6 +87,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.quintero.nexus.BuildConfig
 import dev.quintero.nexus.R
+import dev.quintero.nexus.core.audio.JarvisVoiceEngine
 import dev.quintero.nexus.core.design.ArcReactorCyan
 import dev.quintero.nexus.core.design.JarvisReactorOrb
 import dev.quintero.nexus.core.design.CalendarImportedPurple
@@ -301,7 +304,9 @@ fun MisCosasHubScreen(
     onAddHabit: (String) -> Unit = {},
     onDeleteHabit: (String) -> Unit = {},
     snippetsUiState: SnippetsUiState = SnippetsUiState(),
-    webhooksUiState: WebhooksUiState = WebhooksUiState()
+    webhooksUiState: WebhooksUiState = WebhooksUiState(),
+    isBriefingSpeaking: Boolean = false,
+    onSpeakBriefing: (String) -> Unit = {}
 ) {
     val todayHuman = DateTimeHelper.formatFullDayShortEs(DateTimeHelper.todayIso())
     val uniLive = remember { UniversityScheduleRepository.resolveLiveStatus() }
@@ -1030,7 +1035,9 @@ fun MisCosasHubScreen(
                                         onOpenWeatherDialog = { showWeatherDialog = true },
                                         onRefreshWeather = onRefreshWeather,
                                         onToggleHabit = onToggleHabit,
-                                        onOpenHabitsDialog = { showHabitsDialog = true }
+                                        onOpenHabitsDialog = { showHabitsDialog = true },
+                                        isBriefingSpeaking = isBriefingSpeaking,
+                                        onSpeakBriefing = onSpeakBriefing
                                     )
                                 } else {
                                     val slide = slides[page - 1]
@@ -1265,7 +1272,9 @@ private fun HubBriefingPagerCard(
     onOpenWeatherDialog: () -> Unit,
     onRefreshWeather: () -> Unit,
     onToggleHabit: (String) -> Unit,
-    onOpenHabitsDialog: () -> Unit
+    onOpenHabitsDialog: () -> Unit,
+    isBriefingSpeaking: Boolean = false,
+    onSpeakBriefing: (String) -> Unit = {}
 ) {
     val armorShape = rememberArmorShape(12.dp)
     val weather = dashboardState.weather
@@ -1470,6 +1479,47 @@ private fun HubBriefingPagerCard(
                                     imageVector = Icons.Outlined.Refresh,
                                     contentDescription = "Actualizar clima",
                                     tint = ArcReactorCyan,
+                                    modifier = Modifier.size(12.dp)
+                                )
+                            }
+                        }
+
+                        Surface(
+                            onClick = {
+                                val speech = JarvisVoiceEngine.buildDailyBriefingSpeech(
+                                    cityName = weather.cityName,
+                                    tempC = weather.temperatureC,
+                                    conditionLabel = weather.conditionLabel,
+                                    classOrTasksSummary = if (hasLiveClass) {
+                                        "Próxima clase: ${uniLive.mainText}"
+                                    } else {
+                                        "Tienes ${nightUiState.todayPendingCount} tareas pendientes hoy"
+                                    },
+                                    workoutSummary = if (workoutUiState.todayCompletedDays.isNotEmpty()) {
+                                        "Entreno de hoy completado"
+                                    } else {
+                                        "Entreno planificado: ${workoutUiState.currentPlan.label}"
+                                    },
+                                    habitsDone = dashboardState.habitsCompletedCount,
+                                    habitsTotal = dashboardState.habitsTotalCount
+                                )
+                                onSpeakBriefing(speech)
+                            },
+                            shape = CircleShape,
+                            color = if (isBriefingSpeaking) DoomEmerald.copy(alpha = 0.16f) else ObsidianGlass,
+                            border = BorderStroke(
+                                0.8.dp,
+                                if (isBriefingSpeaking) DoomEmerald.copy(alpha = 0.55f) else MinimalHairline
+                            ),
+                            modifier = Modifier
+                                .size(24.dp)
+                                .testTag("briefing_speak_btn")
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = if (isBriefingSpeaking) Icons.Outlined.Stop else Icons.AutoMirrored.Outlined.VolumeUp,
+                                    contentDescription = if (isBriefingSpeaking) "Detener resumen hablado" else "Escuchar resumen del día",
+                                    tint = if (isBriefingSpeaking) DoomEmerald else ArcReactorCyan,
                                     modifier = Modifier.size(12.dp)
                                 )
                             }

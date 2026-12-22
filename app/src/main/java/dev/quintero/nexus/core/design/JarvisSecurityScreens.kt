@@ -44,6 +44,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Backspace
+import androidx.compose.material.icons.automirrored.outlined.VolumeOff
+import androidx.compose.material.icons.automirrored.outlined.VolumeUp
+import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material3.AlertDialog
@@ -92,6 +95,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.quintero.nexus.R
+import dev.quintero.nexus.core.audio.JarvisAudioCue
 import dev.quintero.nexus.core.crypto.NexusAppSecurityConfig
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -118,6 +122,7 @@ private enum class JarvisCoreStatus {
  */
 @Composable
 fun ArcReactorIgnitionScreen(
+    onReactorIgnite: () -> Unit = {},
     onIgnitionComplete: () -> Unit
 ) {
     val entryAlpha = remember { Animatable(0f) }
@@ -151,7 +156,8 @@ fun ArcReactorIgnitionScreen(
         launch { entryAlpha.animateTo(1f, tween(260, easing = FastOutSlowInEasing)) }
         reactorScale.animateTo(0.97f, tween(280, easing = FastOutSlowInEasing))
 
-        // Phase 2: Power-up electrical flicker + shockwave pulse
+        // Phase 2: Power-up electrical flicker + shockwave pulse + welcome voice
+        onReactorIgnite()
         launch { shockwaveProgress.animateTo(1f, tween(760, easing = FastOutSlowInEasing)) }
         ignitionAlpha.animateTo(0.55f, tween(80))
         ignitionAlpha.animateTo(0.22f, tween(70))
@@ -162,7 +168,7 @@ fun ArcReactorIgnitionScreen(
         reactorScale.animateTo(1.04f, tween(220, easing = FastOutSlowInEasing))
         reactorScale.animateTo(1f, tween(220, easing = FastOutSlowInEasing))
 
-        delay(220L)
+        delay(420L)
 
         // Phase 4: Clean crossfade exit into PIN Gate / Hub
         exitAlpha.animateTo(0f, tween(240, easing = FastOutSlowInEasing))
@@ -328,6 +334,14 @@ fun ArcReactorIgnitionScreen(
 fun JarvisAccessGateScreen(
     mode: JarvisGateMode,
     allowSystemCredentialFallback: Boolean = true,
+    isVoiceEnabled: Boolean = true,
+    isVoiceSpeaking: Boolean = false,
+    onToggleVoiceMute: () -> Unit = {},
+    onGateShown: () -> Unit = {},
+    onKeyTick: () -> Unit = {},
+    onAccessGrantedAudio: () -> Unit = {},
+    onAccessDeniedAudio: () -> Unit = {},
+    onPinSealedAudio: () -> Unit = {},
     onVerifyPin: (String) -> Boolean = { false },
     onPinConfigured: (String) -> Unit = {},
     onUnlockSuccess: () -> Unit = {},
@@ -356,6 +370,12 @@ fun JarvisAccessGateScreen(
         BackHandler(enabled = true) { /* Keep app locked */ }
     }
 
+    LaunchedEffect(mode) {
+        if (mode == JarvisGateMode.UNLOCK) {
+            onGateShown()
+        }
+    }
+
     LaunchedEffect(lockoutUntilMillis) {
         while (lockoutUntilMillis > System.currentTimeMillis()) {
             remainingLockoutSecs = ((lockoutUntilMillis - System.currentTimeMillis()) / 1000L).coerceAtLeast(1L)
@@ -372,14 +392,16 @@ fun JarvisAccessGateScreen(
     ) { res ->
         if (res.resultCode == Activity.RESULT_OK) {
             coreStatus = JarvisCoreStatus.GRANTED
-            statusMessage = "Acceso confirmado, jefe. Bienvenido."
+            statusMessage = "Accediendo al sistema..."
+            onAccessGrantedAudio()
             scope.launch {
-                delay(240L)
+                delay(460L)
                 onUnlockSuccess()
             }
         } else {
             coreStatus = JarvisCoreStatus.DENIED
-            statusMessage = "Verificación cancelada, jefe."
+            statusMessage = "Acceso denegado. Verificación cancelada, jefe."
+            onAccessDeniedAudio()
         }
     }
 
@@ -423,14 +445,16 @@ fun JarvisAccessGateScreen(
                 if (completedPin == firstSetupPin) {
                     coreStatus = JarvisCoreStatus.GRANTED
                     statusMessage = "Protocolo activado, jefe. Clave sellada."
+                    onPinSealedAudio()
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                     scope.launch {
-                        delay(280L)
+                        delay(420L)
                         onPinConfigured(completedPin)
                     }
                 } else {
                     coreStatus = JarvisCoreStatus.DENIED
-                    statusMessage = "Los dígitos no coinciden. Vuelve a definir la clave."
+                    statusMessage = "Acceso denegado. Los dígitos no coinciden."
+                    onAccessDeniedAudio()
                     firstSetupPin = ""
                     setupStep = 1
                     pinBuffer = ""
@@ -445,6 +469,7 @@ fun JarvisAccessGateScreen(
         if (lockoutUntilMillis > now) {
             coreStatus = JarvisCoreStatus.DENIED
             pinBuffer = ""
+            onAccessDeniedAudio()
             return
         }
         coreStatus = JarvisCoreStatus.VERIFYING
@@ -453,10 +478,11 @@ fun JarvisAccessGateScreen(
             failedAttempts = 0
             lockoutUntilMillis = 0L
             coreStatus = JarvisCoreStatus.GRANTED
-            statusMessage = "Acceso confirmado, jefe. Bienvenido."
+            statusMessage = "Accediendo al sistema..."
+            onAccessGrantedAudio()
             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
             scope.launch {
-                delay(240L)
+                delay(460L)
                 onUnlockSuccess()
             }
         } else {
@@ -467,10 +493,11 @@ fun JarvisAccessGateScreen(
             coreStatus = JarvisCoreStatus.DENIED
             pinBuffer = ""
             statusMessage = if (lockUntil > 0L) {
-                "5 intentos fallidos. Pausa de seguridad de 30 s."
+                "Acceso denegado. Pausa de seguridad de 30 s."
             } else {
-                "Código incorrecto, jefe (${5 - nextFails} intentos restantes)."
+                "Acceso denegado. Código incorrecto, jefe (${5 - nextFails} intentos restantes)."
             }
+            onAccessDeniedAudio()
             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
         }
     }
@@ -611,7 +638,7 @@ fun JarvisAccessGateScreen(
                             ) {
                                 JarvisVoiceBarsIcon(
                                     accentColor = coreAccent,
-                                    active = pinBuffer.isNotEmpty() || coreStatus != JarvisCoreStatus.STANDBY,
+                                    active = isVoiceSpeaking || pinBuffer.isNotEmpty() || coreStatus != JarvisCoreStatus.STANDBY,
                                     modifier = Modifier.size(width = 24.dp, height = 18.dp)
                                 )
                                 Text(
@@ -631,6 +658,31 @@ fun JarvisAccessGateScreen(
                                     },
                                     modifier = Modifier.weight(1f)
                                 )
+                                Surface(
+                                    onClick = onToggleVoiceMute,
+                                    shape = CircleShape,
+                                    color = ObsidianGlass,
+                                    border = BorderStroke(
+                                        0.8.dp,
+                                        if (isVoiceEnabled) coreAccent.copy(alpha = 0.45f) else MinimalHairline
+                                    ),
+                                    modifier = Modifier
+                                        .size(28.dp)
+                                        .testTag("jarvis_gate_mute_btn")
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = if (isVoiceEnabled) {
+                                                Icons.AutoMirrored.Outlined.VolumeUp
+                                            } else {
+                                                Icons.AutoMirrored.Outlined.VolumeOff
+                                            },
+                                            contentDescription = if (isVoiceEnabled) "Silenciar J.A.R.V.I.S." else "Activar voz J.A.R.V.I.S.",
+                                            tint = if (isVoiceEnabled) coreAccent else TextMutedSlate,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -722,6 +774,7 @@ fun JarvisAccessGateScreen(
                                     enabled = enabled,
                                     accentColor = coreAccent,
                                     onClick = {
+                                        onKeyTick()
                                         when (key) {
                                             "DEL" -> if (pinBuffer.isNotEmpty()) pinBuffer = pinBuffer.dropLast(1)
                                             "CLR" -> {
@@ -1263,15 +1316,24 @@ fun JarvisReactorOrb(
 @Composable
 fun JarvisSecuritySettingsDialog(
     config: NexusAppSecurityConfig,
+    customAudioOverrides: Set<JarvisAudioCue> = emptySet(),
     onDismiss: () -> Unit,
     onOpenPinSetup: () -> Unit,
     onSelectTimeoutSeconds: (Int) -> Unit,
     onToggleDeviceFallback: (Boolean) -> Unit,
     onToggleFlagSecureInVault: (Boolean) -> Unit,
     onToggleFlagSecureAppWide: (Boolean) -> Unit,
+    onToggleVoiceEnabled: (Boolean) -> Unit = {},
+    onToggleHudSfxEnabled: (Boolean) -> Unit = {},
+    onToggleRespectSilentMode: (Boolean) -> Unit = {},
+    onTestVoice: () -> Unit = {},
+    onPreviewCue: (JarvisAudioCue) -> Unit = {},
+    onImportCustomCue: (JarvisAudioCue) -> Unit = {},
+    onClearCustomCue: (JarvisAudioCue) -> Unit = {},
     onLockNow: () -> Unit,
     onDisablePin: () -> Unit
 ) {
+    var showCustomAudioDialog by remember { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = NightCardSurface,
@@ -1427,6 +1489,129 @@ fun JarvisSecuritySettingsDialog(
                     )
                 }
 
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(1.dp)
+                        .background(MinimalHairline)
+                )
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.GraphicEq,
+                        contentDescription = null,
+                        tint = ArcReactorCyan,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = "Voz y Audio J.A.R.V.I.S.",
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.3.sp
+                        ),
+                        color = ArcReactorCyan
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Voz de J.A.R.V.I.S.",
+                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = TextMoonlight
+                        )
+                        Text(
+                            text = "Saludo al abrir, acceso concedido y denegado",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TextMutedSlate
+                        )
+                    }
+                    Switch(
+                        checked = config.jarvisVoiceEnabled,
+                        onCheckedChange = onToggleVoiceEnabled,
+                        colors = SwitchDefaults.colors(checkedThumbColor = ArcReactorCyan)
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Efectos táctiles HUD",
+                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = TextMoonlight
+                        )
+                        Text(
+                            text = "Clic holográfico al pulsar teclas del PIN",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TextMutedSlate
+                        )
+                    }
+                    Switch(
+                        checked = config.jarvisHudSfxEnabled,
+                        onCheckedChange = onToggleHudSfxEnabled,
+                        colors = SwitchDefaults.colors(checkedThumbColor = DoomEmerald)
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Respetar silencio / vibración",
+                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = TextMoonlight
+                        )
+                        Text(
+                            text = "No reproduce voz si el móvil está en silencio",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TextMutedSlate
+                        )
+                    }
+                    Switch(
+                        checked = config.jarvisRespectSilentMode,
+                        onCheckedChange = onToggleRespectSilentMode,
+                        colors = SwitchDefaults.colors(checkedThumbColor = StarkGold)
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = onTestVoice,
+                        border = BorderStroke(0.85.dp, ArcReactorCyan.copy(alpha = 0.50f)),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Probar voz", color = ArcReactorCyan, fontSize = 11.5.sp)
+                    }
+                    OutlinedButton(
+                        onClick = { showCustomAudioDialog = true },
+                        border = BorderStroke(0.85.dp, MinimalHairline),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text(
+                            text = if (customAudioOverrides.isNotEmpty()) "Propios (${customAudioOverrides.size})" else "Audios propios",
+                            color = TextMoonlight,
+                            fontSize = 11.5.sp
+                        )
+                    }
+                }
+
                 if (config.isPinEnabled) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -1451,6 +1636,115 @@ fun JarvisSecuritySettingsDialog(
         confirmButton = {
             TextButton(onClick = onDismiss) {
                 Text("Cerrar", color = TextStarlight)
+            }
+        }
+    )
+
+    if (showCustomAudioDialog) {
+        JarvisCustomAudioDialog(
+            customAudioOverrides = customAudioOverrides,
+            onDismiss = { showCustomAudioDialog = false },
+            onPreviewCue = onPreviewCue,
+            onImportCustomCue = onImportCustomCue,
+            onClearCustomCue = onClearCustomCue
+        )
+    }
+}
+
+@Composable
+private fun JarvisCustomAudioDialog(
+    customAudioOverrides: Set<JarvisAudioCue>,
+    onDismiss: () -> Unit,
+    onPreviewCue: (JarvisAudioCue) -> Unit,
+    onImportCustomCue: (JarvisAudioCue) -> Unit,
+    onClearCustomCue: (JarvisAudioCue) -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = NightCardSurface,
+        titleContentColor = TextMoonlight,
+        textContentColor = TextStarlight,
+        title = {
+            Text(
+                text = "Audios propios J.A.R.V.I.S.",
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = "Incluye clips neuronales integrados en la app. Si prefieres usar tu propio .mp3, .wav u .ogg en cualquier evento, puedes importarlo aquí.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextMutedSlate
+                )
+                JarvisAudioCue.entries.forEach { cue ->
+                    val isCustom = cue in customAudioOverrides
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = ObsidianGlass,
+                        border = BorderStroke(
+                            0.85.dp,
+                            if (isCustom) DoomEmerald.copy(alpha = 0.45f) else MinimalHairline
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 9.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = cue.labelEs,
+                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = TextMoonlight,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Text(
+                                    text = if (isCustom) "PROPIO" else "SERIE",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = JetBrainsMonoFontFamily,
+                                        fontSize = 9.sp,
+                                        fontWeight = FontWeight.Bold
+                                    ),
+                                    color = if (isCustom) DoomEmerald else ArcReactorCyan
+                                )
+                            }
+                            Text(
+                                text = "\"${cue.spokenText}\"",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = TextMutedSlate
+                            )
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.padding(top = 2.dp)
+                            ) {
+                                TextButton(onClick = { onPreviewCue(cue) }) {
+                                    Text("Oír", color = ArcReactorCyan, fontSize = 11.sp)
+                                }
+                                TextButton(onClick = { onImportCustomCue(cue) }) {
+                                    Text("Importar", color = StarkGold, fontSize = 11.sp)
+                                }
+                                if (isCustom) {
+                                    TextButton(onClick = { onClearCustomCue(cue) }) {
+                                        Text("Restablecer", color = ConflictWarningRed, fontSize = 11.sp)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Listo", color = TextStarlight)
             }
         }
     )

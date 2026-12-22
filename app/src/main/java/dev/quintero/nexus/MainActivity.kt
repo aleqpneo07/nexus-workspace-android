@@ -3,10 +3,13 @@ package dev.quintero.nexus
 import android.content.Intent
 import android.os.Bundle
 import android.view.WindowManager
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
@@ -74,6 +77,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.quintero.nexus.BuildConfig
+import dev.quintero.nexus.core.audio.JarvisAudioCue
+import dev.quintero.nexus.core.audio.JarvisVoiceEngine
 import dev.quintero.nexus.core.crypto.NexusAppSecurityManager
 import dev.quintero.nexus.core.design.ArcReactorIgnitionScreen
 import dev.quintero.nexus.core.design.JarvisAccessGateScreen
@@ -158,6 +163,7 @@ class MainActivity : ComponentActivity() {
     private val requestedModuleTick = MutableStateFlow<Pair<MisCosasModule, Int>?>(null)
     private val syncManager by lazy { MisCosasCloudSyncManager.getInstance(applicationContext) }
     private val appSecurityManager by lazy { NexusAppSecurityManager.getInstance(applicationContext) }
+    private val jarvisVoiceEngine by lazy { JarvisVoiceEngine.getInstance(applicationContext) }
     private var showIgnitionSplashState by mutableStateOf(true)
     private var isAppLockedState by mutableStateOf(false)
     private var lastBackgroundedAtMillis: Long = 0L
@@ -181,6 +187,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         lastBackgroundedAtMillis = System.currentTimeMillis()
+        jarvisVoiceEngine.stopAll()
         syncManager.onAppForegroundStop()
         super.onStop()
     }
@@ -210,12 +217,33 @@ class MainActivity : ComponentActivity() {
                 val webhooksState by webhooksViewModel.uiState.collectAsStateWithLifecycle()
                 val cloudSyncState by syncManager.syncState.collectAsStateWithLifecycle()
                 val securityConfig by appSecurityManager.configFlow.collectAsStateWithLifecycle()
+                val isVoiceSpeaking by jarvisVoiceEngine.isSpeakingFlow.collectAsStateWithLifecycle()
+                val customAudioOverrides by jarvisVoiceEngine.customOverridesFlow.collectAsStateWithLifecycle()
                 val oAuthTick by oAuthNavigationTick.collectAsStateWithLifecycle()
                 val moduleRequest by requestedModuleTick.collectAsStateWithLifecycle()
 
                 var activeModule by rememberSaveable { mutableStateOf(MisCosasModule.HUB) }
                 var showJarvisPinSetup by rememberSaveable { mutableStateOf(false) }
                 var showSecuritySettingsDialog by rememberSaveable { mutableStateOf(false) }
+                var pendingImportCue by rememberSaveable { mutableStateOf<String?>(null) }
+
+                val importAudioLauncher = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.OpenDocument()
+                ) { uri ->
+                    val cueKey = pendingImportCue
+                    pendingImportCue = null
+                    val cue = JarvisAudioCue.entries.firstOrNull { it.name == cueKey }
+                    if (uri != null && cue != null) {
+                        jarvisVoiceEngine.importCustomAudio(cue, uri)
+                            .onSuccess {
+                                Toast.makeText(this@MainActivity, "Audio importado para ${cue.labelEs}", Toast.LENGTH_SHORT).show()
+                                jarvisVoiceEngine.playCue(cue, interrupt = true)
+                            }
+                            .onFailure { err ->
+                                Toast.makeText(this@MainActivity, err.message ?: "Error al importar audio", Toast.LENGTH_SHORT).show()
+                            }
+                    }
+                }
 
                 val shouldSecureWindow = isAppLockedState ||
                     showJarvisPinSetup ||
@@ -258,7 +286,15 @@ class MainActivity : ComponentActivity() {
                     when (stage) {
                         AppLaunchStage.IGNITION -> {
                             ArcReactorIgnitionScreen(
-                                onIgnitionComplete = { showIgnitionSplashState = false }
+                                onReactorIgnite = {
+                                    jarvisVoiceEngine.playCue(JarvisAudioCue.WELCOME_INDUSTRIES, interrupt = true)
+                                },
+                                onIgnitionComplete = {
+                                    showIgnitionSplashState = false
+                                    if (!isAppLockedState) {
+                                        jarvisVoiceEngine.playCue(JarvisAudioCue.GREETING_BOSS, interrupt = false)
+                                    }
+                                }
                             )
                         }
 
@@ -266,6 +302,23 @@ class MainActivity : ComponentActivity() {
                             JarvisAccessGateScreen(
                                 mode = JarvisGateMode.UNLOCK,
                                 allowSystemCredentialFallback = securityConfig.allowSystemCredentialFallback,
+                                isVoiceEnabled = securityConfig.jarvisVoiceEnabled,
+                                isVoiceSpeaking = isVoiceSpeaking,
+                                onToggleVoiceMute = {
+                                    val next = !securityConfig.jarvisVoiceEnabled
+                                    appSecurityManager.setJarvisVoiceEnabled(next)
+                                    if (!next) jarvisVoiceEngine.stopAll()
+                                },
+                                onGateShown = {
+                                    jarvisVoiceEngine.playCue(JarvisAudioCue.GREETING_BOSS, interrupt = false)
+                                },
+                                onKeyTick = jarvisVoiceEngine::playKeyTick,
+                                onAccessGrantedAudio = {
+                                    jarvisVoiceEngine.playCue(JarvisAudioCue.ACCESS_GRANTED, interrupt = true)
+                                },
+                                onAccessDeniedAudio = {
+                                    jarvisVoiceEngine.playCue(JarvisAudioCue.ACCESS_DENIED, interrupt = true)
+                                },
                                 onVerifyPin = appSecurityManager::verifySixDigitPin,
                                 onUnlockSuccess = { isAppLockedState = false }
                             )
@@ -274,6 +327,20 @@ class MainActivity : ComponentActivity() {
                         AppLaunchStage.PIN_SETUP -> {
                             JarvisAccessGateScreen(
                                 mode = JarvisGateMode.SETUP_SIX_DIGIT_PIN,
+                                isVoiceEnabled = securityConfig.jarvisVoiceEnabled,
+                                isVoiceSpeaking = isVoiceSpeaking,
+                                onToggleVoiceMute = {
+                                    val next = !securityConfig.jarvisVoiceEnabled
+                                    appSecurityManager.setJarvisVoiceEnabled(next)
+                                    if (!next) jarvisVoiceEngine.stopAll()
+                                },
+                                onKeyTick = jarvisVoiceEngine::playKeyTick,
+                                onAccessDeniedAudio = {
+                                    jarvisVoiceEngine.playCue(JarvisAudioCue.ACCESS_DENIED, interrupt = true)
+                                },
+                                onPinSealedAudio = {
+                                    jarvisVoiceEngine.playCue(JarvisAudioCue.PIN_SEALED, interrupt = true)
+                                },
                                 onPinConfigured = { newPin ->
                                     appSecurityManager.configureSixDigitPin(newPin)
                                     showJarvisPinSetup = false
@@ -316,7 +383,9 @@ class MainActivity : ComponentActivity() {
                                                 onAddHabit = hubDashboardViewModel::addHabit,
                                                 onDeleteHabit = hubDashboardViewModel::deleteHabit,
                                                 snippetsUiState = snippetsState,
-                                                webhooksUiState = webhooksState
+                                                webhooksUiState = webhooksState,
+                                                isBriefingSpeaking = isVoiceSpeaking,
+                                                onSpeakBriefing = jarvisVoiceEngine::toggleDailyBriefingSpeech
                                             )
                                         }
 
@@ -422,6 +491,7 @@ class MainActivity : ComponentActivity() {
                                 if (showSecuritySettingsDialog) {
                                     JarvisSecuritySettingsDialog(
                                         config = securityConfig,
+                                        customAudioOverrides = customAudioOverrides,
                                         onDismiss = { showSecuritySettingsDialog = false },
                                         onOpenPinSetup = {
                                             showSecuritySettingsDialog = false
@@ -431,8 +501,30 @@ class MainActivity : ComponentActivity() {
                                         onToggleDeviceFallback = appSecurityManager::setAllowSystemCredentialFallback,
                                         onToggleFlagSecureInVault = appSecurityManager::setFlagSecureInVault,
                                         onToggleFlagSecureAppWide = appSecurityManager::setFlagSecureAppWide,
+                                        onToggleVoiceEnabled = { enabled ->
+                                            appSecurityManager.setJarvisVoiceEnabled(enabled)
+                                            if (!enabled) jarvisVoiceEngine.stopAll()
+                                        },
+                                        onToggleHudSfxEnabled = appSecurityManager::setJarvisHudSfxEnabled,
+                                        onToggleRespectSilentMode = appSecurityManager::setJarvisRespectSilentMode,
+                                        onTestVoice = {
+                                            jarvisVoiceEngine.playCue(JarvisAudioCue.WELCOME_INDUSTRIES, interrupt = true)
+                                            jarvisVoiceEngine.playCue(JarvisAudioCue.GREETING_BOSS, interrupt = false)
+                                        },
+                                        onPreviewCue = { cue ->
+                                            jarvisVoiceEngine.playCue(cue, interrupt = true)
+                                        },
+                                        onImportCustomCue = { cue ->
+                                            pendingImportCue = cue.name
+                                            importAudioLauncher.launch(arrayOf("audio/*"))
+                                        },
+                                        onClearCustomCue = { cue ->
+                                            jarvisVoiceEngine.clearCustomAudio(cue)
+                                            Toast.makeText(this@MainActivity, "Audio de serie restaurado", Toast.LENGTH_SHORT).show()
+                                        },
                                         onLockNow = {
                                             showSecuritySettingsDialog = false
+                                            jarvisVoiceEngine.playCue(JarvisAudioCue.SYSTEM_LOCKED, interrupt = true)
                                             isAppLockedState = true
                                         },
                                         onDisablePin = {
