@@ -1330,6 +1330,10 @@ fun JarvisSecuritySettingsDialog(
     onPreviewCue: (JarvisAudioCue) -> Unit = {},
     onImportCustomCue: (JarvisAudioCue) -> Unit = {},
     onClearCustomCue: (JarvisAudioCue) -> Unit = {},
+    activeInAppVoiceLabel: String = "Auto · Castellano (es-ES)",
+    availableSpanishVoices: List<String> = emptyList(),
+    onCycleInAppVoice: () -> Unit = {},
+    onTestInAppVoice: () -> Unit = {},
     onLockNow: () -> Unit,
     onDisablePin: () -> Unit
 ) {
@@ -1609,6 +1613,50 @@ fun JarvisSecuritySettingsDialog(
                             color = TextMoonlight,
                             fontSize = 11.5.sp
                         )
+                    }
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = ObsidianGlass,
+                    border = BorderStroke(0.85.dp, MinimalHairline),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 9.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = "Voz interna en la app (Briefing y Cardio)",
+                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = TextMoonlight
+                        )
+                        Text(
+                            text = activeInAppVoiceLabel,
+                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
+                            color = ArcReactorCyan
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = onTestInAppVoice,
+                                border = BorderStroke(0.85.dp, DoomEmerald.copy(alpha = 0.45f)),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text("Probar interna", color = DoomEmerald, fontSize = 11.sp)
+                            }
+                            if (availableSpanishVoices.size > 1) {
+                                OutlinedButton(
+                                    onClick = onCycleInAppVoice,
+                                    border = BorderStroke(0.85.dp, MinimalHairline),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text("Cambiar voz", color = TextMoonlight, fontSize = 11.sp)
+                                }
+                            }
+                        }
                     }
                 }
 

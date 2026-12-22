@@ -508,7 +508,12 @@ class CardioTrackingService : Service() {
         }
 
         runCatching {
-            tts?.speak(speech, TextToSpeech.QUEUE_FLUSH, null, "split_${split.kmIndex}")
+            tts?.speak(
+                speech,
+                TextToSpeech.QUEUE_FLUSH,
+                dev.quintero.nexus.core.audio.JarvisVoiceEngine.createNormalizedSpeechParams(),
+                "split_${split.kmIndex}"
+            )
         }.onFailure {
             abandonDuckAudioFocus()
         }
@@ -565,8 +570,16 @@ class CardioTrackingService : Service() {
             audioManager = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
             tts = TextToSpeech(applicationContext) { status ->
                 if (status == TextToSpeech.SUCCESS) {
-                    val res = tts?.setLanguage(Locale.forLanguageTag("es-ES"))
-                    tts?.setAudioAttributes(
+                    val ttsInstance = tts ?: return@TextToSpeech
+                    val res = ttsInstance.setLanguage(Locale.forLanguageTag("es-ES"))
+                    dev.quintero.nexus.core.audio.JarvisVoiceEngine.configureJarvisTtsVoice(
+                        tts = ttsInstance,
+                        preferredVoiceName = dev.quintero.nexus.core.crypto.NexusAppSecurityManager
+                            .getInstance(applicationContext)
+                            .currentConfig
+                            .preferredTtsVoiceName
+                    )
+                    ttsInstance.setAudioAttributes(
                         AudioAttributes.Builder()
                             .setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
                             .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)

@@ -219,6 +219,8 @@ class MainActivity : ComponentActivity() {
                 val securityConfig by appSecurityManager.configFlow.collectAsStateWithLifecycle()
                 val isVoiceSpeaking by jarvisVoiceEngine.isSpeakingFlow.collectAsStateWithLifecycle()
                 val customAudioOverrides by jarvisVoiceEngine.customOverridesFlow.collectAsStateWithLifecycle()
+                val availableSpanishVoices by jarvisVoiceEngine.availableSpanishVoicesFlow.collectAsStateWithLifecycle()
+                val activeTtsVoiceName by jarvisVoiceEngine.activeTtsVoiceNameFlow.collectAsStateWithLifecycle()
                 val oAuthTick by oAuthNavigationTick.collectAsStateWithLifecycle()
                 val moduleRequest by requestedModuleTick.collectAsStateWithLifecycle()
 
@@ -373,13 +375,34 @@ class MainActivity : ComponentActivity() {
                                                 cardioUiState = cardioState,
                                                 isAppPinEnabled = securityConfig.isPinEnabled,
                                                 showPinSetupBanner = !securityConfig.isPinEnabled && !securityConfig.setupPromptDismissed,
-                                                onOpenSecuritySettings = { showSecuritySettingsDialog = true },
+                                                onOpenSecuritySettings = {
+                                                    jarvisVoiceEngine.prepareInAppVoiceList()
+                                                    showSecuritySettingsDialog = true
+                                                },
                                                 onOpenPinSetup = { showJarvisPinSetup = true },
                                                 onDismissPinSetupBanner = appSecurityManager::dismissSetupPrompt,
                                                 hubDashboardUiState = hubDashboardState,
                                                 onRefreshWeather = { hubDashboardViewModel.refreshIfNeeded(force = true) },
                                                 onChangeWeatherCity = hubDashboardViewModel::updateCityByName,
-                                                onToggleHabit = hubDashboardViewModel::toggleHabit,
+                                                onToggleHabit = { habitId ->
+                                                    val wasAllDone = hubDashboardState.habitsTotalCount > 0 &&
+                                                        hubDashboardState.habitsCompletedCount >= hubDashboardState.habitsTotalCount
+                                                    val targetWasDone = hubDashboardState.habits
+                                                        .firstOrNull { it.id == habitId }
+                                                        ?.isCompletedOn(hubDashboardState.todayIso) == true
+                                                    hubDashboardViewModel.toggleHabit(habitId)
+                                                    val nextCompleted = if (targetWasDone) {
+                                                        hubDashboardState.habitsCompletedCount - 1
+                                                    } else {
+                                                        hubDashboardState.habitsCompletedCount + 1
+                                                    }
+                                                    if (!wasAllDone &&
+                                                        hubDashboardState.habitsTotalCount > 0 &&
+                                                        nextCompleted >= hubDashboardState.habitsTotalCount
+                                                    ) {
+                                                        jarvisVoiceEngine.playCue(JarvisAudioCue.HABITS_COMPLETE, interrupt = false)
+                                                    }
+                                                },
                                                 onAddHabit = hubDashboardViewModel::addHabit,
                                                 onDeleteHabit = hubDashboardViewModel::deleteHabit,
                                                 snippetsUiState = snippetsState,
@@ -522,6 +545,32 @@ class MainActivity : ComponentActivity() {
                                             jarvisVoiceEngine.clearCustomAudio(cue)
                                             Toast.makeText(this@MainActivity, "Audio de serie restaurado", Toast.LENGTH_SHORT).show()
                                         },
+                                        activeInAppVoiceLabel = when {
+                                            securityConfig.preferredTtsVoiceName.isNotBlank() ->
+                                                "Manual · ${securityConfig.preferredTtsVoiceName}"
+                                            activeTtsVoiceName.isNotBlank() ->
+                                                "Auto · $activeTtsVoiceName"
+                                            else ->
+                                                "Auto · Castellano (es-ES)"
+                                        },
+                                        availableSpanishVoices = availableSpanishVoices,
+                                        onCycleInAppVoice = {
+                                            if (availableSpanishVoices.size > 1) {
+                                                val currentPref = securityConfig.preferredTtsVoiceName
+                                                val currentIdx = availableSpanishVoices.indexOf(currentPref)
+                                                val nextName = if (currentPref.isBlank()) {
+                                                    availableSpanishVoices.first()
+                                                } else if (currentIdx >= 0 && currentIdx + 1 < availableSpanishVoices.size) {
+                                                    availableSpanishVoices[currentIdx + 1]
+                                                } else {
+                                                    ""
+                                                }
+                                                jarvisVoiceEngine.cycleOrSelectInAppVoice(nextName)
+                                                val label = nextName.ifBlank { "Auto · Castellano (es-ES)" }
+                                                Toast.makeText(this@MainActivity, "Voz interna: $label", Toast.LENGTH_SHORT).show()
+                                            }
+                                        },
+                                        onTestInAppVoice = jarvisVoiceEngine::testInAppVoice,
                                         onLockNow = {
                                             showSecuritySettingsDialog = false
                                             jarvisVoiceEngine.playCue(JarvisAudioCue.SYSTEM_LOCKED, interrupt = true)

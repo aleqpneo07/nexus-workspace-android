@@ -7,6 +7,7 @@ import android.media.AudioManager
 import android.media.MediaPlayer
 import android.media.SoundPool
 import android.net.Uri
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.speech.tts.TextToSpeech
@@ -62,8 +63,22 @@ enum class JarvisAudioCue(
         customFileKey = "system_locked",
         labelEs = "Sistema bloqueado",
         spokenText = "Sistema bloqueado."
+    ),
+    HABITS_COMPLETE(
+        rawResId = R.raw.jarvis_habits_complete,
+        customFileKey = "habits_complete",
+        labelEs = "Hábitos completados",
+        spokenText = "Todos los hábitos completados, jefe. Excelente trabajo."
     )
 }
+
+data class VoiceCandidateInfo(
+    val name: String,
+    val language: String,
+    val country: String,
+    val isNetworkRequired: Boolean,
+    val quality: Int
+)
 
 /**
  * Centralized J.A.R.V.I.S. audio engine handling bundled neural OGG voice cues,
@@ -104,6 +119,12 @@ class JarvisVoiceEngine private constructor(context: Context) {
 
     private val _customOverridesFlow = MutableStateFlow(loadExistingOverrides())
     val customOverridesFlow: StateFlow<Set<JarvisAudioCue>> = _customOverridesFlow.asStateFlow()
+
+    private val _availableSpanishVoicesFlow = MutableStateFlow<List<String>>(emptyList())
+    val availableSpanishVoicesFlow: StateFlow<List<String>> = _availableSpanishVoicesFlow.asStateFlow()
+
+    private val _activeTtsVoiceNameFlow = MutableStateFlow("")
+    val activeTtsVoiceNameFlow: StateFlow<String> = _activeTtsVoiceNameFlow.asStateFlow()
 
     private fun loadExistingOverrides(): Set<JarvisAudioCue> {
         return runCatching {
@@ -221,6 +242,66 @@ class JarvisVoiceEngine private constructor(context: Context) {
                     initTtsIfNeeded()
                 }
             }
+        }
+    }
+
+    fun prepareInAppVoiceList() {
+        mainHandler.post {
+            if (ttsReady && tts != null) {
+                refreshAvailableVoicesLocked(tts!!)
+            } else {
+                initTtsIfNeeded()
+            }
+        }
+    }
+
+    fun cycleOrSelectInAppVoice(voiceName: String) {
+        securityManager.setPreferredTtsVoiceName(voiceName)
+        mainHandler.post {
+            val engine = tts
+            if (ttsReady && engine != null) {
+                val chosen = configureJarvisTtsVoice(engine, voiceName)
+                _activeTtsVoiceNameFlow.value = chosen.orEmpty()
+                refreshAvailableVoicesLocked(engine)
+            } else {
+                _activeTtsVoiceNameFlow.value = voiceName
+                initTtsIfNeeded()
+            }
+        }
+    }
+
+    fun testInAppVoice() {
+        val sample = "Sistemas internos de Industrias Alejandro sincronizados y en línea, jefe."
+        mainHandler.post {
+            runCatching {
+                synchronized(lock) {
+                    releaseMediaPlayerLocked()
+                    pendingQueue.clear()
+                    activeCuePlaying = false
+                }
+                if (ttsReady && tts != null) {
+                    speakBriefingNow(sample)
+                } else {
+                    pendingBriefingText = sample
+                    initTtsIfNeeded()
+                }
+            }
+        }
+    }
+
+    private fun refreshAvailableVoicesLocked(engine: TextToSpeech) {
+        runCatching {
+            val spanishNames = engine.voices
+                ?.filter { it.locale?.language.equals("es", ignoreCase = true) }
+                ?.sortedWith(
+                    compareByDescending<android.speech.tts.Voice> {
+                        it.locale?.country.equals("ES", ignoreCase = true)
+                    }.thenBy { it.name }
+                )
+                ?.map { it.name }
+                ?.distinct()
+                .orEmpty()
+            _availableSpanishVoicesFlow.value = spanishNames
         }
     }
 
@@ -349,16 +430,21 @@ class JarvisVoiceEngine private constructor(context: Context) {
             tts = TextToSpeech(appContext) { status ->
                 ttsInitializing = false
                 if (status == TextToSpeech.SUCCESS) {
-                    val res = tts?.setLanguage(Locale.forLanguageTag("es-ES"))
-                    tts?.setPitch(0.88f)
-                    tts?.setSpeechRate(1.0f)
-                    tts?.setAudioAttributes(
+                    val engine = tts ?: return@TextToSpeech
+                    val res = engine.setLanguage(Locale.forLanguageTag("es-ES"))
+                    val chosen = configureJarvisTtsVoice(
+                        tts = engine,
+                        preferredVoiceName = securityManager.currentConfig.preferredTtsVoiceName
+                    )
+                    _activeTtsVoiceNameFlow.value = chosen.orEmpty()
+                    refreshAvailableVoicesLocked(engine)
+                    engine.setAudioAttributes(
                         AudioAttributes.Builder()
                             .setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
                             .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                             .build()
                     )
-                    tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                    engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                         override fun onStart(utteranceId: String?) {
                             isBriefingSpeaking = true
                             updateSpeakingState()
@@ -402,7 +488,22 @@ class JarvisVoiceEngine private constructor(context: Context) {
         isBriefingSpeaking = true
         updateSpeakingState()
         runCatching {
-            tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "jarvis_briefing_${System.currentTimeMillis()}")
+            val engine = tts
+            if (engine != null) {
+                val chosen = configureJarvisTtsVoice(
+                    tts = engine,
+                    preferredVoiceName = securityManager.currentConfig.preferredTtsVoiceName
+                )
+                if (!chosen.isNullOrBlank()) {
+                    _activeTtsVoiceNameFlow.value = chosen
+                }
+                engine.speak(
+                    text,
+                    TextToSpeech.QUEUE_FLUSH,
+                    createNormalizedSpeechParams(),
+                    "jarvis_briefing_${System.currentTimeMillis()}"
+                )
+            }
         }.onFailure {
             isBriefingSpeaking = false
             abandonDuckAudioFocus()
@@ -475,6 +576,69 @@ class JarvisVoiceEngine private constructor(context: Context) {
             if (!voiceEnabled) return false
             if (!respectSilentMode) return true
             return ringerMode == AudioManager.RINGER_MODE_NORMAL
+        }
+
+        fun selectBestCastilianMaleVoiceName(
+            candidates: List<VoiceCandidateInfo>,
+            preferredName: String = ""
+        ): String? {
+            if (candidates.isEmpty()) return null
+            val cleanPref = preferredName.trim()
+            if (cleanPref.isNotEmpty()) {
+                val explicit = candidates.firstOrNull { it.name == cleanPref }
+                if (explicit != null) return explicit.name
+            }
+            val spanishCandidates = candidates.filter { it.language.equals("es", ignoreCase = true) }
+            if (spanishCandidates.isEmpty()) return null
+
+            val maleTokens = listOf("eef", "eed", "male", "hombre", "alvaro", "jorge", "enrique", "pablo", "sergio", "diego")
+            val femaleTokens = listOf("eea", "eec", "eee", "female", "mujer", "elena", "elvira", "lucia", "monica")
+
+            return spanishCandidates.maxByOrNull { c ->
+                val lowerName = c.name.lowercase(Locale.US)
+                var score = 0
+                if (c.country.equals("ES", ignoreCase = true)) score += 100
+                if (maleTokens.any { lowerName.contains(it) }) score += 60
+                if (femaleTokens.any { lowerName.contains(it) }) score -= 40
+                if (!c.isNetworkRequired) score += 15
+                if (c.quality >= 400) {
+                    score += 20
+                } else if (c.quality >= 300) {
+                    score += 10
+                }
+                score
+            }?.name
+        }
+
+        fun configureJarvisTtsVoice(
+            tts: TextToSpeech,
+            preferredVoiceName: String = ""
+        ): String? {
+            return runCatching {
+                tts.setLanguage(Locale.forLanguageTag("es-ES"))
+                val voices = tts.voices?.toList().orEmpty()
+                val infos = voices.map { v ->
+                    VoiceCandidateInfo(
+                        name = v.name,
+                        language = v.locale?.language.orEmpty(),
+                        country = v.locale?.country.orEmpty(),
+                        isNetworkRequired = v.isNetworkConnectionRequired,
+                        quality = v.quality
+                    )
+                }
+                val selectedName = selectBestCastilianMaleVoiceName(infos, preferredVoiceName)
+                val matched = selectedName?.let { name -> voices.firstOrNull { it.name == name } }
+                if (matched != null) {
+                    tts.voice = matched
+                }
+                tts.setPitch(0.96f)
+                tts.setSpeechRate(0.94f)
+                matched?.name
+            }.getOrNull()
+        }
+
+        fun createNormalizedSpeechParams(): Bundle = Bundle().apply {
+            putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f)
         }
 
         fun buildDailyBriefingSpeech(

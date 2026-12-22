@@ -16,7 +16,8 @@ data class NexusAppSecurityConfig(
     val setupPromptDismissed: Boolean = false,
     val jarvisVoiceEnabled: Boolean = true,
     val jarvisHudSfxEnabled: Boolean = true,
-    val jarvisRespectSilentMode: Boolean = true
+    val jarvisRespectSilentMode: Boolean = true,
+    val preferredTtsVoiceName: String = ""
 )
 
 /**
@@ -48,7 +49,8 @@ class NexusAppSecurityManager private constructor(context: Context) {
             setupPromptDismissed = prefs.getBoolean(KEY_SETUP_DISMISSED, false),
             jarvisVoiceEnabled = prefs.getBoolean(KEY_JARVIS_VOICE_ENABLED, true),
             jarvisHudSfxEnabled = prefs.getBoolean(KEY_JARVIS_HUD_SFX_ENABLED, true),
-            jarvisRespectSilentMode = prefs.getBoolean(KEY_JARVIS_RESPECT_SILENT, true)
+            jarvisRespectSilentMode = prefs.getBoolean(KEY_JARVIS_RESPECT_SILENT, true),
+            preferredTtsVoiceName = prefs.getString(KEY_PREFERRED_TTS_VOICE, "").orEmpty()
         )
     }
 
@@ -125,6 +127,12 @@ class NexusAppSecurityManager private constructor(context: Context) {
         _configFlow.update { it.copy(jarvisRespectSilentMode = respect) }
     }
 
+    fun setPreferredTtsVoiceName(voiceName: String) {
+        val clean = voiceName.trim()
+        prefs.edit().putString(KEY_PREFERRED_TTS_VOICE, clean).apply()
+        _configFlow.update { it.copy(preferredTtsVoiceName = clean) }
+    }
+
     fun shouldRelockOnForeground(lastBackgroundMillis: Long, nowMillis: Long = System.currentTimeMillis()): Boolean {
         val cfg = currentConfig
         if (!cfg.isPinEnabled) return false
@@ -149,6 +157,7 @@ class NexusAppSecurityManager private constructor(context: Context) {
         private const val KEY_JARVIS_VOICE_ENABLED = "jarvis_voice_enabled_v1"
         private const val KEY_JARVIS_HUD_SFX_ENABLED = "jarvis_hud_sfx_enabled_v1"
         private const val KEY_JARVIS_RESPECT_SILENT = "jarvis_respect_silent_v1"
+        private const val KEY_PREFERRED_TTS_VOICE = "jarvis_preferred_tts_voice_v1"
 
         @Volatile
         private var INSTANCE: NexusAppSecurityManager? = null

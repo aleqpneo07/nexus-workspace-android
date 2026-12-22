@@ -5,6 +5,7 @@ import android.media.AudioManager
 import androidx.test.core.app.ApplicationProvider
 import dev.quintero.nexus.core.audio.JarvisAudioCue
 import dev.quintero.nexus.core.audio.JarvisVoiceEngine
+import dev.quintero.nexus.core.audio.VoiceCandidateInfo
 import dev.quintero.nexus.core.crypto.NexusAppSecurityManager
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -34,10 +35,36 @@ class JarvisVoiceAudioTest {
         mgr.setJarvisVoiceEnabled(true)
         mgr.setJarvisHudSfxEnabled(true)
         mgr.setJarvisRespectSilentMode(true)
+        mgr.setPreferredTtsVoiceName("es-es-x-eef-local")
 
         assertTrue(mgr.currentConfig.jarvisVoiceEnabled)
         assertTrue(mgr.currentConfig.jarvisHudSfxEnabled)
         assertTrue(mgr.currentConfig.jarvisRespectSilentMode)
+        assertEquals("es-es-x-eef-local", mgr.currentConfig.preferredTtsVoiceName)
+
+        mgr.setPreferredTtsVoiceName("")
+        assertEquals("", mgr.currentConfig.preferredTtsVoiceName)
+    }
+
+    @Test
+    fun voiceSelector_prefersCastilianSpanishMaleOfflineVoice() {
+        val candidates = listOf(
+            VoiceCandidateInfo("es-us-x-sfb-local", "es", "US", isNetworkRequired = false, quality = 400),
+            VoiceCandidateInfo("es-es-x-eea-local", "es", "ES", isNetworkRequired = false, quality = 400),
+            VoiceCandidateInfo("es-es-x-eee-local", "es", "ES", isNetworkRequired = false, quality = 400),
+            VoiceCandidateInfo("es-es-x-eef-network", "es", "ES", isNetworkRequired = true, quality = 500),
+            VoiceCandidateInfo("es-es-x-eef-local", "es", "ES", isNetworkRequired = false, quality = 400),
+            VoiceCandidateInfo("en-gb-x-rjs-local", "en", "GB", isNetworkRequired = false, quality = 400)
+        )
+
+        val autoPick = JarvisVoiceEngine.selectBestCastilianMaleVoiceName(candidates)
+        assertEquals("es-es-x-eef-local", autoPick)
+
+        val explicitPick = JarvisVoiceEngine.selectBestCastilianMaleVoiceName(
+            candidates = candidates,
+            preferredName = "es-es-x-eee-local"
+        )
+        assertEquals("es-es-x-eee-local", explicitPick)
     }
 
     @Test
@@ -86,9 +113,9 @@ class JarvisVoiceAudioTest {
     }
 
     @Test
-    fun rawVoiceAssets_allSevenOggResourcesExistAndAreNonEmpty() {
+    fun rawVoiceAssets_allEightOggResourcesExistAndAreNonEmpty() {
         val resIds = JarvisAudioCue.entries.map { it.rawResId } + listOf(R.raw.jarvis_key_tick)
-        assertEquals(7, resIds.size)
+        assertEquals(8, resIds.size)
         resIds.forEach { resId ->
             context.resources.openRawResource(resId).use { input ->
                 val bytes = input.readBytes()
